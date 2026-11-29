@@ -15,41 +15,35 @@ import com.github.drafael.chat4j.provider.api.Role;
 import com.github.drafael.chat4j.provider.api.content.AttachmentRef;
 import com.github.drafael.chat4j.provider.api.content.FilePart;
 import com.github.drafael.chat4j.provider.api.content.TextPart;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.TimeZone;
 import java.util.UUID;
 import javax.sql.DataSource;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PersistenceBackendMigrationServiceTest {
+
+    @TempDir
+    Path tempDir;
 
     private StoragePaths storagePaths;
     private SettingsRepository settingsRepo;
 
     @BeforeEach
     void setUp() throws Exception {
-        storagePaths = StoragePaths.defaultPaths();
-        cleanStorage();
+        storagePaths = StoragePaths.ofConfigHome(tempDir.toRealPath());
         settingsRepo = new SettingsRepository(storagePaths);
-    }
-
-    @AfterEach
-    void tearDown() throws Exception {
-        cleanStorage();
     }
 
     @Test
@@ -490,31 +484,4 @@ class PersistenceBackendMigrationServiceTest {
     ) {
     }
 
-    private void cleanStorage() throws IOException {
-        if (storagePaths == null) {
-            return;
-        }
-        deleteRecursively(storagePaths.appConfigDirectory());
-        deleteRecursively(storagePaths.appDataDirectory());
-        deleteRecursively(storagePaths.appCacheDirectory());
-        deleteRecursively(storagePaths.appStateDirectory());
-    }
-
-    private void deleteRecursively(Path path) throws IOException {
-        if (!Files.exists(path)) {
-            return;
-        }
-
-        try (var walk = Files.walk(path)) {
-            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
-            });
-        } catch (UncheckedIOException e) {
-            throw e.getCause();
-        }
-    }
 }

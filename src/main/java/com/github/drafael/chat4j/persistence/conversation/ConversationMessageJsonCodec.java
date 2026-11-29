@@ -1,5 +1,6 @@
 package com.github.drafael.chat4j.persistence.conversation;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -17,6 +18,7 @@ import com.github.drafael.chat4j.provider.api.content.GeneratedImagePart;
 import com.github.drafael.chat4j.provider.api.content.ImagePart;
 import com.github.drafael.chat4j.provider.api.content.MessageMeta;
 import com.github.drafael.chat4j.provider.api.content.TextPart;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +45,44 @@ class ConversationMessageJsonCodec {
                 .forEach(root::add);
 
         return root.toString();
+    }
+
+    String relinkAttachmentPaths(String contentJson, AttachmentPathResolver resolver) throws SQLException {
+        if (StringUtils.isBlank(contentJson)) {
+            return contentJson;
+        }
+
+        try {
+            JsonNode root = JSON.readTree(contentJson);
+            if (root == null || !root.isArray()) {
+                throw new SQLException("Expected a parts array in a stored attachment message");
+            }
+            boolean changed = false;
+            for (JsonNode part : root) {
+                String type = part.path("type").asText();
+                if (!"image".equals(type) && !"file".equals(type) && !"generated_image".equals(type)) {
+                    continue;
+                }
+                if (part.path("attachment") instanceof ObjectNode attachment
+                        && attachment.path("storagePath").isTextual()) {
+                    String before = attachment.path("storagePath").textValue();
+                    String after = resolver.resolve(attachment.path("id").asText(null), before, attachment.path("sizeBytes").asLong(-1),
+                            attachment.path("sha256").asText(null));
+                    if (!before.equals(after)) {
+                        attachment.put("storagePath", after);
+                        changed = true;
+                    }
+                }
+            }
+            return changed ? root.toString() : contentJson;
+        } catch (JsonProcessingException e) {
+            throw new SQLException("Could not parse a stored attachment message", e);
+        }
+    }
+
+    @FunctionalInterface
+    interface AttachmentPathResolver {
+        String resolve(String id, String path, long size, String sha256) throws SQLException;
     }
 
     String serializeMeta(MessageMeta meta) {

@@ -4,6 +4,7 @@ import com.github.drafael.chat4j.persistence.db.H2SqlDialect;
 import com.github.drafael.chat4j.persistence.db.SqlDialect;
 import com.github.drafael.chat4j.provider.api.Message;
 import com.github.drafael.chat4j.provider.api.ReasoningLevel;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -835,6 +836,18 @@ public class ConversationRepository {
         if (affected != 1) {
             throw new SQLException("%s affected %d rows for conversation %s".formatted(operation, affected, id));
         }
+    }
+
+    public void reconcileAndCleanManagedAttachments(Path legacyRoot, Path currentRoot) throws SQLException, IOException {
+        if (!legacyRoot.toAbsolutePath().normalize().equals(currentRoot.toAbsolutePath().normalize())) {
+            var migrator = new LegacyAttachmentPathMigrator(legacyRoot, currentRoot, sqlDialect, messageJsonCodec);
+            inTransaction(connection -> {
+                migrator.migrate(connection);
+                return null;
+            });
+        }
+        // Never run destructive cleanup if the reconciliation transaction did not commit.
+        cleanupUnreferencedManagedAttachmentFiles();
     }
 
     public void cleanupUnreferencedManagedAttachmentFiles() throws SQLException {

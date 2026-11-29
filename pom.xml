@@ -6,7 +6,7 @@
 
     <groupId>com.github.drafael.chat4j</groupId>
     <artifactId>chat4j</artifactId>
-    <version>26.11.2</version>
+    <version>26.11.3</version>
     <packaging>jar</packaging>
 
     <name>Chat4J</name>
@@ -457,6 +457,7 @@
                         <user.home>${project.build.directory}/test-home</user.home>
                     </systemPropertyVariables>
                     <environmentVariables>
+                        <APPDATA>${project.build.directory}/test-appdata</APPDATA>
                         <XDG_CONFIG_HOME>${project.build.directory}/test-xdg-config</XDG_CONFIG_HOME>
                         <XDG_DATA_HOME>${project.build.directory}/test-xdg-data</XDG_DATA_HOME>
                         <XDG_CACHE_HOME>${project.build.directory}/test-xdg-cache</XDG_CACHE_HOME>

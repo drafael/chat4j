@@ -189,9 +189,12 @@ public final class ApplicationBootstrap {
                 sqlDialect
         );
         try {
-            conversationRepository.cleanupUnreferencedManagedAttachmentFiles();
+            // Reconcile even if the layout move was completed by an earlier launch.
+            conversationRepository.reconcileAndCleanManagedAttachments(
+                    storagePaths.legacyAttachmentsDirectory(), storagePaths.attachmentsDirectory()
+            );
         } catch (Exception e) {
-            log.warn("Failed to clean orphaned managed attachments during startup", e);
+            log.warn("Failed to reconcile or clean managed attachments during startup", e);
         }
         return new StorageServices(
                 conversationRepository,

@@ -6,23 +6,23 @@ import com.github.drafael.chat4j.persistence.conversation.ConversationRepository
 import com.github.drafael.chat4j.provider.api.Message;
 import com.github.drafael.chat4j.provider.api.ReasoningLevel;
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Comparator;
 import java.util.UUID;
 import javax.sql.DataSource;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class DatabaseBootstrapTest {
+
+    @TempDir
+    Path tempDir;
 
     private StoragePaths storagePaths;
     private DataSource dataSource;
@@ -30,15 +30,9 @@ class DatabaseBootstrapTest {
 
     @BeforeEach
     void setUp() throws IOException {
-        storagePaths = StoragePaths.defaultPaths();
-        cleanStorage();
+        storagePaths = StoragePaths.ofConfigHome(tempDir.toRealPath());
         dataSource = H2DataSourceFactory.create(storagePaths);
         subject = new DatabaseBootstrap(storagePaths, dataSource);
-    }
-
-    @AfterEach
-    void tearDown() throws IOException {
-        cleanStorage();
     }
 
     @Test
@@ -150,28 +144,4 @@ class DatabaseBootstrapTest {
         }
     }
 
-    private void cleanStorage() throws IOException {
-        deleteRecursively(storagePaths.appConfigDirectory());
-        deleteRecursively(storagePaths.appDataDirectory());
-        deleteRecursively(storagePaths.appCacheDirectory());
-        deleteRecursively(storagePaths.appStateDirectory());
-    }
-
-    private void deleteRecursively(Path path) throws IOException {
-        if (!Files.exists(path)) {
-            return;
-        }
-
-        try (var walk = Files.walk(path)) {
-            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
-            });
-        } catch (UncheckedIOException e) {
-            throw e.getCause();
-        }
-    }
 }

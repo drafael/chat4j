@@ -239,7 +239,7 @@ public final class StoragePaths {
         return appConfigDirectory().resolve("data");
     }
 
-    Path legacyAttachmentsDirectory() {
+    public Path legacyAttachmentsDirectory() {
         return appConfigDirectory().resolve("attachments");
     }
 
