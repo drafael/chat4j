@@ -87,17 +87,29 @@ class TogetherModelCatalogClientTest {
             "deepseek-ai/DeepSeek-V4.1-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017",
             "meta-models/Muse-Spark-Open-816B-A42B", "MiniMaxAI/MiniMax-M3.1-Flash",
             "nvidia/NVIDIA-Nemotron-3.5-Super-VL", "Qwen/Qwen3.8-Flash",
-            "reflection/Beam-1.0-501B-A23B", "together/Tev1-4B-experimental",
             "zai-org/GLM-5.3", "zai-org/GLM-5.3-Flash",
             "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast", "elorian-labs/glimpse-1.0",
             "moonshotai/Kimi-K3.1-Pro", "Qwen/Qwen4-Max", "ricursive-ai/Ripple-65B-Preview",
-            "tencent/Hy4", "thinkingmachines/Inkling-2-Small"
+            "tencent/Hy4", "thinkingmachines/Inkling-2-Small",
+            "stepfun-ai/Step-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot"
     })
     @DisplayName("New published Together chat models survive the exact serverless intersection")
     void fetchModels_currentPublishedModel_isNotHidden(String model) {
         responseBody = "[{\"id\":\"%s\",\"object\":\"model\",\"created\":1,\"type\":\"chat\"}]".formatted(model);
         var subject = new TogetherModelCatalogClient();
         assertThat(subject.fetchModels(runtime("test-key", baseUrl()))).containsExactly(model);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "deepseek-ai/DeepSeek-V4-Pro-0813", "thinkingmachines/Inkling",
+            "openai/gpt-oss-120b", "together/Tev1-4B-experimental"
+    })
+    @DisplayName("Retired Together serverless models stay hidden even if the API still lists them")
+    void fetchModels_retiredServerlessModel_isHidden(String model) {
+        responseBody = "[{\"id\":\"%s\",\"object\":\"model\",\"created\":1,\"type\":\"chat\"}]".formatted(model);
+        var subject = new TogetherModelCatalogClient();
+        assertThat(subject.fetchModels(runtime("test-key", baseUrl()))).isEmpty();
     }
 
     @Test

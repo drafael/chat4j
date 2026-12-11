@@ -2,10 +2,12 @@
 
 Chat4J bundles the following third-party browser assets for offline chat transcript rendering in System WebView and JCEF, plus selected Java/native runtime dependencies used by desktop features.
 
-## KaTeX 0.17.0
+## KaTeX 0.18.2
 
 - Project: https://katex.org/
 - Source: https://github.com/KaTeX/KaTeX
+- npm: `pkg:npm/katex@0.18.2`
+- npm tarball integrity: `sha512-3snve4y0SXTMequLim1FMiPvLGElySam0blN5xQZBqEY3lOJz1TnuaaiugnBZBqHzlSAGmFTYL7MCQkORuLKCA==`
 - License: MIT
 - Bundled assets:
   - `src/main/resources/web/katex/katex.min.css`
@@ -18,9 +20,9 @@ The KaTeX license text is included at:
 src/main/resources/web/katex/LICENSE
 ```
 
-## KaTeX mhchem extension 0.17.0
+## KaTeX mhchem extension 0.18.2
 
-- Source: https://github.com/KaTeX/KaTeX/tree/main/contrib/mhchem
+- Source: https://github.com/KaTeX/KaTeX/tree/v0.18.2/contrib/mhchem
 - Bundled asset: `src/main/resources/web/katex/contrib/mhchem.min.js`
 
 The KaTeX mhchem extension is distributed with KaTeX. The extension notes that it adapts MathJax/mhchem code. The upstream MathJax/mhchem Apache-2.0 notice is included at:
@@ -33,6 +35,7 @@ src/main/resources/web/katex/contrib/mhchem-NOTICE.txt
 
 - Project: https://highlightjs.org/
 - Source: https://github.com/highlightjs/highlight.js
+- npm: `pkg:npm/highlight.js@11.11.1`
 - License: BSD 3-Clause
 - Bundled asset: `src/main/resources/web/highlight/highlight.min.js`
 
@@ -42,10 +45,12 @@ The Highlight.js license text is included at:
 src/main/resources/web/highlight/LICENSE
 ```
 
-## Mermaid 11.12.0
+## Mermaid 11.16.1
 
 - Project: https://mermaid.js.org/
 - Source: https://github.com/mermaid-js/mermaid
+- npm: `pkg:npm/mermaid@11.16.1`
+- npm tarball integrity: `sha512-TQsq6u22fAn3rek5VOubrhKPo1g5hwC3FXUN9hiyupTckcYiGuuKGkNQrKYwGJkXUxZdojwRG46gsSCFZMDp4g==`
 - License: MIT
 - Bundled asset: `src/main/resources/web/mermaid/mermaid.min.js`
 
@@ -58,6 +63,7 @@ src/main/resources/web/mermaid/LICENSE
 ## SmilesDrawer 2.2.1
 
 - Project: https://github.com/reymond-group/smilesDrawer
+- npm: `pkg:npm/smiles-drawer@2.2.1`
 - License: MIT
 - Bundled asset: `src/main/resources/web/smilesdrawer/smiles-drawer.min.js`
 
@@ -71,6 +77,7 @@ src/main/resources/web/smilesdrawer/LICENSE
 
 - Project: https://devicon.dev/
 - Source: https://github.com/devicons/devicon
+- npm: `pkg:npm/devicon@2.16.0`
 - License: MIT
 - Bundled assets:
   - `src/main/resources/icons/settings/java-original.svg`

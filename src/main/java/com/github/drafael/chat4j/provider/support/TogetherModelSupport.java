@@ -5,14 +5,17 @@ import com.github.drafael.chat4j.provider.api.ReasoningOptions;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Hosted-serverless chat catalog refreshed on 2026-11-27; capability snapshots reviewed on 2026-08-15.
+ * Hosted-serverless chat catalog refreshed on 2026-12-11; capability snapshots reviewed on 2026-08-15.
  * Kimi K3 and DeepSeek V4 Pro 0813 reasoning controls updated on 2026-10-04.
  *
  * @see <a href="https://docs.together.ai/docs/serverless/models">Together serverless models</a>
+ * @see <a href="https://docs.together.ai/docs/deprecations">Together serverless retirements</a>
  * @see <a href="https://docs.together.ai/docs/inference/vision/overview">Together vision</a>
  * @see <a href="https://docs.together.ai/docs/inference/chat/reasoning">Together reasoning</a>
  * @see <a href="https://docs.together.ai/docs/inference/function-calling/overview">Together function calling</a>
@@ -29,9 +32,10 @@ public final class TogetherModelSupport {
     private static final String GLM_5_2 = "zai-org/GLM-5.2";
     private static final String KIMI_K3 = "moonshotai/Kimi-K3";
     private static final String NEMOTRON_3_ULTRA = "nvidia/nemotron-3-ultra-550b-a55b";
+    private static final String BEAM = "reflection/Beam-1.0-501B-A23B";
+    private static final LocalDate BEAM_RETIREMENT_DATE = LocalDate.of(2026, 12, 18);
 
     private static final Set<String> SERVERLESS_CHAT_MODELS = Set.of(
-            "thinkingmachines/Inkling",
             "MiniMaxAI/MiniMax-M3",
             "Qwen/Qwen3.8-2.4T-A95B",
             "Qwen/Qwen3.7-Max",
@@ -41,10 +45,8 @@ public final class TogetherModelSupport {
             "moonshotai/Kimi-K2.7-Code",
             "moonshotai/Kimi-K2.6",
             GLM_5_2,
-            "openai/gpt-oss-120b",
             "openai/gpt-oss-20b",
             DEEPSEEK_V4_PRO,
-            DEEPSEEK_V4_PRO_0813,
             "deepseek-ai/DeepSeek-V4-Flash-0731",
             NEMOTRON_3_ULTRA,
             "meta-llama/Llama-3.3-70B-Instruct-Turbo",
@@ -64,8 +66,7 @@ public final class TogetherModelSupport {
             "MiniMaxAI/MiniMax-M3.1-Flash",
             "nvidia/NVIDIA-Nemotron-3.5-Super-VL",
             "Qwen/Qwen3.8-Flash",
-            "reflection/Beam-1.0-501B-A23B",
-            "together/Tev1-4B-experimental",
+            BEAM,
             "zai-org/GLM-5.3",
             "zai-org/GLM-5.3-Flash",
             "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast",
@@ -74,7 +75,9 @@ public final class TogetherModelSupport {
             "Qwen/Qwen4-Max",
             "ricursive-ai/Ripple-65B-Preview",
             "tencent/Hy4",
-            "thinkingmachines/Inkling-2-Small"
+            "thinkingmachines/Inkling-2-Small",
+            "stepfun-ai/Step-5",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot"
     );
 
     private static final Set<String> VISION_MODELS = Set.of(
@@ -138,7 +141,13 @@ public final class TogetherModelSupport {
     }
 
     public static boolean isServerlessChatModel(String modelId) {
-        return SERVERLESS_CHAT_MODELS.contains(normalizeModelId(modelId));
+        return isServerlessChatModel(modelId, LocalDate.now(ZoneOffset.UTC));
+    }
+
+    static boolean isServerlessChatModel(String modelId, LocalDate date) {
+        String normalized = normalizeModelId(modelId);
+        return SERVERLESS_CHAT_MODELS.contains(normalized)
+                && (!Strings.CS.equals(normalized, BEAM) || date.isBefore(BEAM_RETIREMENT_DATE));
     }
 
     public static boolean supportsVision(String baseUrl, String modelId) {

@@ -32,29 +32,73 @@ jobs:
         id: dependency-check-cache
         uses: actions/cache/restore@v6
         with:
-          path: ~/.m2/repository/org/owasp/dependency-check-data
-          key: dependency-check-data-${{ runner.os }}-${{ github.run_id }}
+          path: ~/.m2/dependency-check-data
+          key: dependency-check-data-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            dependency-check-data-${{ runner.os }}-
+            dependency-check-data-v2-${{ runner.os }}-
 
-      - name: Run dependency audit
+      - name: Refresh vulnerability database
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: mvn -B -ntp -Pdependency-audit verify
+        run: |
+          if [[ -z "${NVD_API_KEY:-}" ]]; then
+            echo '::error::Set the NVD_API_KEY repository Actions secret before running Dependency-Check.'
+            exit 1
+          fi
+          mvn -B -ntp -Pdependency-audit dependency-check:update-only
 
       - name: Save Dependency-Check data
-        if: always() && steps.dependency-check-cache.outputs.cache-hit != 'true'
+        if: steps.dependency-check-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: ~/.m2/repository/org/owasp/dependency-check-data
+          path: ~/.m2/dependency-check-data
           key: ${{ steps.dependency-check-cache.outputs.cache-primary-key }}
 
+      - name: Scan Maven dependencies
+        id: dependency-scan
+        run: mvn -B -ntp -Pdependency-audit -DautoUpdate=false dependency-check:check
+
       - name: Upload dependency audit reports
-        if: always()
+        if: ${{ !cancelled() && (steps.dependency-scan.outcome == 'success' || steps.dependency-scan.outcome == 'failure') }}
         uses: actions/upload-artifact@v7
         with:
           name: dependency-check-reports
           path: |
             target/dependency-check-report.html
             target/dependency-check-report.json
-          if-no-files-found: ignore
+          if-no-files-found: error
+
+  packaged-assets:
+    name: Vendored npm assets and embedded Chromium
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Check the Chromium version selected by JCEF
+        run: |
+          mvn -B -ntp dependency:list -DincludeGroupIds=me.friwi -DincludeArtifactIds=jcef-api \
+            -DoutputFile=target/jcef-dependency.txt
+          python3 scripts/audit-packaged-assets.py chromium
+
+      - name: Check exact npm versions against OSV
+        if: ${{ !cancelled() }}
+        run: python3 scripts/audit-packaged-assets.py npm
+
+      - name: Upload packaged asset reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: packaged-asset-reports
+          path: |
+            target/embedded-chromium.json
+            target/vendored-npm-osv.json
+          if-no-files-found: error

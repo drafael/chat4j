@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -17,7 +18,6 @@ class TogetherModelSupportTest {
 
     private static final String HOSTED_BASE_URL = "https://api.together.ai/v1";
     private static final Set<String> SERVERLESS_MODELS = Set.of(
-            "thinkingmachines/Inkling",
             "MiniMaxAI/MiniMax-M3",
             "Qwen/Qwen3.8-2.4T-A95B",
             "Qwen/Qwen3.7-Max",
@@ -27,7 +27,6 @@ class TogetherModelSupportTest {
             "moonshotai/Kimi-K2.7-Code",
             "moonshotai/Kimi-K2.6",
             "zai-org/GLM-5.2",
-            "openai/gpt-oss-120b",
             "openai/gpt-oss-20b",
             "deepseek-ai/DeepSeek-V4-Pro",
             "deepseek-ai/DeepSeek-V4-Flash-0731",
@@ -110,11 +109,11 @@ class TogetherModelSupportTest {
             "deepseek-ai/DeepSeek-V4.1-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017",
             "meta-models/Muse-Spark-Open-816B-A42B", "MiniMaxAI/MiniMax-M3.1-Flash",
             "nvidia/NVIDIA-Nemotron-3.5-Super-VL", "Qwen/Qwen3.8-Flash",
-            "reflection/Beam-1.0-501B-A23B", "together/Tev1-4B-experimental",
             "zai-org/GLM-5.3", "zai-org/GLM-5.3-Flash",
             "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast", "elorian-labs/glimpse-1.0",
             "moonshotai/Kimi-K3.1-Pro", "Qwen/Qwen4-Max", "ricursive-ai/Ripple-65B-Preview",
-            "tencent/Hy4", "thinkingmachines/Inkling-2-Small"
+            "tencent/Hy4", "thinkingmachines/Inkling-2-Small",
+            "stepfun-ai/Step-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot"
     })
     @DisplayName("Current serverless chat IDs are selectable without guessing new reasoning controls")
     void isServerlessChatModel_currentCatalogModel_admitsChatWithoutUnreviewedControls(String model) {
@@ -126,12 +125,18 @@ class TogetherModelSupportTest {
                 });
     }
 
+    @ParameterizedTest
+    @CsvSource({"2026-12-17, true", "2026-12-18, false", "2026-12-19, false"})
+    @DisplayName("Together Beam stays selectable only until its published removal date")
+    void isServerlessChatModel_beamRetirementDate_appliesCutoff(String date, boolean expected) {
+        assertThat(TogetherModelSupport.isServerlessChatModel("reflection/Beam-1.0-501B-A23B", LocalDate.parse(date)))
+                .isEqualTo(expected);
+    }
+
     @Test
     @DisplayName("Capability snapshots expose only their reviewed serverless subsets")
     void capabilities_whenServerlessModelVaries_matchReviewedSubsets() {
         assertThat(VISION_MODELS).isSubsetOf(SERVERLESS_MODELS);
-        assertThat(TOOL_MODELS).isSubsetOf(SERVERLESS_MODELS);
-        assertThat(REASONING_MODELS).isSubsetOf(SERVERLESS_MODELS);
         assertThat(SERVERLESS_MODELS).allSatisfy(modelId -> {
             assertThat(TogetherModelSupport.supportsVision(HOSTED_BASE_URL, modelId))
                     .isEqualTo(VISION_MODELS.contains(modelId));

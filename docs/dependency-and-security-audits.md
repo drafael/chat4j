@@ -26,9 +26,11 @@ Run OWASP Dependency-Check. The build fails for vulnerabilities with CVSS scores
 NVD_API_KEY=your-nvd-api-key mvn -Pdependency-audit verify
 ```
 
-The NVD API key is optional but avoids public API rate limits during vulnerability-data updates.
+Set the repository Actions secret `NVD_API_KEY` before running the [Security Audit workflow](../.github/workflows/security.yml). CI requires the key to avoid unauthenticated NVD rate limits. The **Refresh vulnerability database** step updates and caches the database before **Scan Maven dependencies** uses it. A refresh failure is not a vulnerability finding. The scan uploads HTML and JSON reports even if a finding fails the CVSS gate.
 
-The scheduled [Security Audit workflow](../.github/workflows/security.yml) runs Dependency-Check weekly and uploads HTML and JSON reports. Configure the repository secret `NVD_API_KEY` to use authenticated NVD requests in CI.
+The workflow also publishes a separate `packaged-asset-reports` artifact. The npm report queries OSV for the exact package versions listed in [Third-Party Notices](../THIRD_PARTY_NOTICES.md) and fails its job when it finds a match. Update each `pkg:npm` entry when replacing its vendored assets. The Chromium report compares the version resolved by JCEF with Chrome for Testing Stable. A version lag is a warning, not a determination that a CVE affects the app. Check the loaded native version separately when testing a packaged update, including with a cached installation.
+
+The optional Mermaid CLI used for Publication PDF export is installed separately. The bundled Mermaid update does not patch it or its Chromium executable. Keep both tools current and use a patched Mermaid dependency in the CLI.
 
 ## Available updates
 

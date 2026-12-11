@@ -1663,7 +1663,7 @@ class ChatPanelTest {
             "OpenRouter, anthropic/claude-opus-5.5, Low Medium High Extra_High Max, HIGH",
             "Together, MiniMaxAI/MiniMax-M3, Off On, MEDIUM",
             "Together, moonshotai/Kimi-K3, Off Low High Max, MAX",
-            "Together, openai/gpt-oss-120b, Low Medium High, MEDIUM",
+            "Together, openai/gpt-oss-20b, Low Medium High, MEDIUM",
             "Together, deepseek-ai/DeepSeek-V4-Pro, Off High Max, HIGH",
             "Together, nvidia/nemotron-3-ultra-550b-a55b, Off Medium High, MEDIUM"
     })
@@ -1982,6 +1982,42 @@ class ChatPanelTest {
         });
         invokeOnSend(subject);
         assertThat(callOnEdt(() -> (Map<?, ?>) readField(subject, "activeSendJobs"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Restoring a retired native OpenAI model keeps the saved selection and blocks sending with recovery guidance")
+    void setSelectedModel_nativeRetirementWithInvalidatedCatalog_preservesSelectionAndPreventsSend() throws Exception {
+        String endpoint = "https://api.openai.com/v1";
+        var provider = new ProviderRegistry.ProviderDef("OpenAI", null, endpoint, endpoint, List.of("gpt-6.1-terra"),
+                ProviderCapabilities.chatAndModels(), ignored -> immediateProvider("unexpected"), List::of);
+        var cache = callOnEdt(() -> (ProviderModelCacheService) readField(subject, "modelCacheService"));
+        cache.invalidate(provider.name());
+
+        Thread capabilityWorker = callOnEdt(() -> {
+            setField(subject, "providerMap", Map.of(provider.name(), provider));
+            setField(subject, "installedProviderScope", 1L);
+            subject.setSelectedModel("OpenAI > gpt-5-mini");
+            return (Thread) ((AtomicReference<?>) readField(subject, "capabilityRefreshThread")).get();
+        });
+        if (capabilityWorker != null) {
+            capabilityWorker.join(5000);
+            assertThat(capabilityWorker.isAlive()).isFalse();
+        }
+        flushEdt();
+
+        runOnEdt(() -> {
+            assertThat(subject.getSelectedModel()).isEqualTo("OpenAI > gpt-5-mini");
+            assertThat(findComponents(subject.getInputBar(), JLabel.class)).extracting(JLabel::getText)
+                    .anySatisfy(text -> assertThat(text).contains("OpenAI retired gpt-5-mini", "gpt-6.1-terra"));
+            subject.getInputBar().setText("question");
+        });
+        invokeOnSend(subject);
+        runOnEdt(() -> {
+            assertThat((Map<?, ?>) readField(subject, "activeSendJobs")).isEmpty();
+            assertThat(findComponents(subject.getInputBar(), JLabel.class)).extracting(JLabel::getText)
+                    .anySatisfy(text -> assertThat(text).contains("OpenAI retired gpt-5-mini", "gpt-6.1-terra"));
+            assertThat(subject.getInputBar().getText()).isEqualTo("question");
+        });
     }
 
     @ParameterizedTest
@@ -3351,7 +3387,7 @@ class ChatPanelTest {
         assertThat(events).hasSize(1);
         assertThat(firstPersistence.completeExceptionally(new SQLException("forced failure"))).isTrue();
         flushEdt();
-        configureAgent("OpenAI", "gpt-5", "https://api.openai.com/v1", agentTurns);
+        configureAgent("OpenAI", "gpt-5.5", "https://api.openai.com/v1", agentTurns);
         invokeOnSend(subject);
         awaitCondition(2, TimeUnit.SECONDS, () -> events.size() == 2 && agentTurns.get() == 1);
 
@@ -3368,7 +3404,7 @@ class ChatPanelTest {
     @DisplayName("Failed durable retry entering Together Agent replaces the target provider notice with its disclosure")
     void onSend_whenFailedRetryEntersTogetherAgent_refinalizesAttachmentNotice() throws Exception {
         var agentTurns = new AtomicInteger();
-        configureAgent("OpenAI", "gpt-5", "https://api.openai.com/v1", agentTurns);
+        configureAgent("OpenAI", "gpt-5.5", "https://api.openai.com/v1", agentTurns);
         Path attachmentPath = Files.writeString(tempDir.resolve("retry-enters-together.txt"), "attachment");
         var attachment = new ComposerAttachment(
                 attachmentPath,

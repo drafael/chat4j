@@ -805,8 +805,7 @@ public class ChatPanel extends JPanel {
         }
 
         ProviderRegistry.ProviderDef selectedProvider = providerMap.get(selectedProviderName);
-        boolean selectedModelUsable = selectedProvider != null && isSelectedModelUsable(selectedProvider);
-        if (selectedModelUsable && selectedModelId != null) {
+        if (selectedProvider != null && selectedModelId != null && shouldKeepSelectedModel(selectedProvider)) {
             selectModel(selectedProviderName, selectedModelId);
             return true;
         }
@@ -840,7 +839,7 @@ public class ChatPanel extends JPanel {
         installedProviderScope = scopeVersion;
         ProviderRegistry.ProviderDef selectedProvider = providerMap.get(selectedProviderName);
         if (selectedProviderName != null
-                && (selectedProvider == null || !isSelectedModelUsable(selectedProvider))) {
+                && (selectedProvider == null || !shouldKeepSelectedModel(selectedProvider))) {
             clearSelectedModel();
         } else if (selectedProvider != null && StringUtils.isNotBlank(selectedModelId)) {
             selectModel(selectedProviderName, selectedModelId);
@@ -895,9 +894,12 @@ public class ChatPanel extends JPanel {
         }
     }
 
-    private boolean isSelectedModelUsable(ProviderRegistry.ProviderDef providerDef) {
+    private boolean shouldKeepSelectedModel(ProviderRegistry.ProviderDef providerDef) {
         if (ModelFilters.isRetiredChatModelId(selectedModelId)) {
             return false;
+        }
+        if (modelSelectionNotice(providerDef, selectedModelId).isPresent()) {
+            return true;
         }
         Optional<List<String>> usableModels = modelCacheService.findUsableModels(
                 providerDef.name(),
@@ -979,6 +981,7 @@ public class ChatPanel extends JPanel {
         refreshComposerAvailability();
 
         updateCapabilityAvailability(selectionId);
+        modelSelectionNotice(selectedProviderDef(), modelId).ifPresent(inputBar::showValidationMessage);
 
         if (selectedModelChangedListener != null) {
             selectedModelChangedListener.run();
@@ -2448,6 +2451,13 @@ public class ChatPanel extends JPanel {
             inputBar.showValidationMessage("Provider credentials are still updating. Try again in a moment.");
             return false;
         }
+        ProviderRegistry.ProviderDef provider = selectedProviderDef();
+        Optional<String> retirement = provider == null ? Optional.empty()
+                : ModelFilters.openAiRetirementNotice(provider.name(), provider.baseUrl(), selectedModelId);
+        if (retirement.isPresent()) {
+            inputBar.showValidationMessage(retirement.orElseThrow());
+            return false;
+        }
         if (inputBar.isReasoningPending()) {
             if (pendingReasoningRetry == null) {
                 inputBar.showValidationMessage("Reasoning options are still loading. Try again in a moment.");
@@ -2713,6 +2723,10 @@ public class ChatPanel extends JPanel {
             throw new IllegalArgumentException("Select a valid project folder to enable Agent Mode.");
         }
         String providerName = sendJob.runtime.providerName();
+        ModelFilters.openAiRetirementNotice(providerName, sendJob.runtime.baseUrl(), sendJob.runtime.modelId())
+                .ifPresent(message -> {
+                    throw new IllegalArgumentException(message);
+                });
         validateTogetherModelAdmission(sendJob);
         long credentialVersion = credentialChangeVersion(providerName);
         if (credentialChangesPending.containsKey(providerName)) {
@@ -5602,6 +5616,14 @@ public class ChatPanel extends JPanel {
                 .orElse(null);
     }
 
+    private Optional<String> modelSelectionNotice(ProviderRegistry.ProviderDef provider, String modelId) {
+        if (provider == null) {
+            return Optional.empty();
+        }
+        return ModelFilters.openAiRetirementNotice(provider.name(), provider.baseUrl(), modelId)
+                .or(() -> ModelFilters.googleRedirectNotice(provider.name(), provider.baseUrl(), modelId));
+    }
+
     public void setSelectedModel(String modelKey) {
         ModelSelectionCodec.parse(modelKey).ifPresent(selection -> {
             String safeModelId = safeModelId(selection.provider(), selection.model());
@@ -5629,7 +5651,7 @@ public class ChatPanel extends JPanel {
                     .anyMatch(providerName::equals);
             return knownProvider ? safeModelId : null;
         }
-        if (!modelCacheService.isInvalidated(providerName)) {
+        if (modelSelectionNotice(providerDef, safeModelId).isPresent() || !modelCacheService.isInvalidated(providerName)) {
             return safeModelId;
         }
         List<String> seedModels = sanitizeModelIds(providerName, providerDef.seedModels());
