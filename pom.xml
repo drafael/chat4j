@@ -21,7 +21,7 @@
         <lombok.version>1.18.46</lombok.version>
         <commons-lang3.version>3.20.0</commons-lang3.version>
         <commons-text.version>1.15.0</commons-text.version>
-        <jackson.version>2.22.4</jackson.version>
+        <jackson.version>2.23.0</jackson.version>
         <jackson3.version>3.1.9</jackson3.version>
         <zt-exec.version>1.13.0</zt-exec.version>
         <jsoup.version>1.23.2</jsoup.version>
