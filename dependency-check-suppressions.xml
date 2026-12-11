@@ -10,11 +10,13 @@
     </suppress>
     <suppress>
         <notes><![CDATA[
-        This artifact contains CEF 146.0.10 / Chromium 146.0.7680.179. The two CEF
-        vulnerabilities affect versions before 121 and are fixed in 120.2.3,
-        121.2.6, and newer. Dependency-Check truncates the compound artifact version.
+        This artifact contains CEF 152.0.6 / Chromium 152.0.7977.83. The two CEF
+        advisories list 121.2.6 and newer as fixed; Dependency-Check still matches
+        them when it reduces this compound artifact version to 152.0.6.
+        https://github.com/chromiumembedded/cef/security/advisories/GHSA-m375-jw5x-x8mg
+        https://github.com/chromiumembedded/cef/security/advisories/GHSA-3h3j-38xq-v7hh
         ]]></notes>
-        <packageUrl regex="true">^pkg:maven/me\.friwi/jcef-api@jcef-d3de827%2Bcef-146\.0\.10%2Bg8219561%2Bchromium-146\.0\.7680\.179$</packageUrl>
+        <packageUrl regex="true">^pkg:maven/me\.friwi/jcef-api@jcef-17e805a%2Bcef-152\.0\.6%2Bg708dc14%2Bchromium-152\.0\.7977\.83$</packageUrl>
         <cve>CVE-2024-21639</cve>
         <cve>CVE-2024-21640</cve>
     </suppress>
