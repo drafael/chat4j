@@ -6,6 +6,19 @@
 .code-block-shell table.md-code-block {
   margin: 0 !important;
 }
+.svg-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  object-position: left center;
+  margin: 10px 0 4px;
+}
+.svg-source > summary {
+  color: var(--chat4j-muted-text);
+  font-size: var(--chat4j-small-font-size);
+  cursor: pointer;
+}
 .code-copy-button,
 .activity-copy-button {
   width: 24px;

@@ -62,6 +62,34 @@ class TranscriptDocumentRendererTest {
     }
 
     @Test
+    @DisplayName("Fenced SVG reaches the browser preview as escaped code, not live markup")
+    void renderEntriesHtml_whenSvgIsFenced_keepsOriginalSourceAsText() {
+        String source = """
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320">
+                  <title>Vélo &amp; chat</title>
+                  <circle cx="100" cy="100" r="80"/>
+                </svg>""";
+        var subject = new TranscriptEntryRenderer();
+        var entries = List.of(ConversationEntry.message(Role.ASSISTANT, "```svg\n%s\n```".formatted(source), 1));
+
+        var preview = Jsoup.parseBodyFragment(subject.renderEntriesHtml(
+                TranscriptRenderSupport.snapshot(entries, RenderMode.PREVIEW, false, false)
+        ));
+        var markdown = Jsoup.parseBodyFragment(subject.renderEntriesHtml(
+                TranscriptRenderSupport.snapshot(entries, RenderMode.MARKDOWN, false, false)
+        ));
+
+        assertThat(preview.select("table.md-code-block[data-code-language=svg] pre"))
+                .singleElement()
+                .satisfies(pre -> assertThat(pre.wholeText()).isEqualTo(source));
+        assertThat(preview.select("svg, img")).isEmpty();
+        assertThat(markdown.select("[data-code-language=svg]")).isEmpty();
+        assertThat(markdown.select("pre"))
+                .singleElement()
+                .satisfies(pre -> assertThat(pre.wholeText()).contains("```svg", source));
+    }
+
+    @Test
     @DisplayName("User transcript actions place edit between copy and regenerate")
     void renderDocument_whenMessagesHaveActions_rendersEditForUsersOnly() {
         List<ConversationEntry> entries = List.of(

@@ -493,8 +493,8 @@ class TranscriptBrowserAssetsTest {
     }
 
     @Test
-    @DisplayName("Activity expansion refreshes custom scroll chrome after layout changes")
-    void transcriptActionsScript_whenActivityToggled_recalculatesCustomScrollbar() {
+    @DisplayName("Expanding activity or SVG source refreshes custom scroll chrome")
+    void transcriptActionsScript_whenTranscriptDisclosureToggled_recalculatesCustomScrollbar() {
         try (Context context = Context.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build()) {
             context.eval("js", """
                     var documentListeners = {};
@@ -524,9 +524,11 @@ class TranscriptBrowserAssetsTest {
                         'chat4j-scrollbar': track,
                         'chat4j-scrollbar-thumb': thumb
                     };
-                    var activity = {
-                        closest: function(selector) { return selector === '.activity-box' ? activity : null; }
-                    };
+                    function disclosure(className) {
+                        return { closest: function(selector) {
+                            return selector.split(', ').includes('.' + className) ? this : null;
+                        } };
+                    }
                     var window = {
                         innerHeight: 100,
                         addEventListener: function() {}
@@ -544,10 +546,11 @@ class TranscriptBrowserAssetsTest {
                     """);
             context.eval("js", TranscriptBrowserAssets.transcriptActionsScript());
 
-            context.eval("js", "documentListeners.toggle({ target: activity });");
+            context.eval("js", "documentListeners.toggle({ target: disclosure('activity-box') });");
+            context.eval("js", "documentListeners.toggle({ target: disclosure('svg-source') });");
 
             assertThat(context.eval("js", "documentListenerCapture.toggle").asBoolean()).isTrue();
-            assertThat(context.eval("js", "track.removeCount").asInt()).isOne();
+            assertThat(context.eval("js", "track.removeCount").asInt()).isEqualTo(2);
             assertThat(context.eval("js", "thumb.style.height").asString()).isEqualTo("50px");
             assertThat(context.eval("js", "jump.style.display").asString()).isEqualTo("flex");
         }

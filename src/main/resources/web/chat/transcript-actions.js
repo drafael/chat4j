@@ -252,6 +252,33 @@
       Math.min(event.clientY, Math.max(0, window.innerHeight - 120)) + "px";
     menu.style.display = "block";
   }
+  function installSvgPreview(shell, source) {
+    var text = source ? source.textContent.trim() : "";
+    if (!text) {
+      return;
+    }
+    // Decode as an image, never as SVG nodes in the transcript document.
+    var image = document.createElement("img");
+    image.className = "svg-preview";
+    image.alt = "SVG image";
+    image.onload = function () {
+      if (!shell.isConnected) {
+        return;
+      }
+      var details = document.createElement("details");
+      details.className = "svg-source";
+      var summary = document.createElement("summary");
+      summary.textContent = "SVG source";
+      shell.before(image, details);
+      details.append(summary, shell);
+      updateCustomScrollbar();
+    };
+    try {
+      image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text);
+    } catch (error) {
+      // Invalid Unicode, like an image decode failure, leaves the code visible.
+    }
+  }
   function installCodeCopyButtons() {
     Array.prototype.forEach.call(
       document.querySelectorAll("table.md-code-block"),
@@ -288,6 +315,11 @@
           event.stopPropagation();
         };
         shell.appendChild(button);
+        if (
+          (table.getAttribute("data-code-language") || "").toLowerCase() === "svg"
+        ) {
+          installSvgPreview(shell, table.querySelector("pre"));
+        }
       },
     );
   }
@@ -520,7 +552,7 @@
   document.addEventListener(
     "toggle",
     function (event) {
-      if (closest(event.target, ".activity-box")) {
+      if (closest(event.target, ".activity-box, .svg-source")) {
         setTimeout(updateCustomScrollbar, 0);
       }
     },
