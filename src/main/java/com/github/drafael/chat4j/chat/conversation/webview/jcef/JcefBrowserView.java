@@ -54,6 +54,7 @@ import org.cef.browser.CefFrame;
 import org.cef.browser.CefMessageRouter;
 import org.cef.callback.CefQueryCallback;
 import org.cef.callback.CefResourceReadCallback;
+import org.cef.handler.CefFocusHandlerAdapter;
 import org.cef.handler.CefLoadHandler;
 import org.cef.handler.CefLifeSpanHandlerAdapter;
 import org.cef.handler.CefLoadHandlerAdapter;
@@ -1027,6 +1028,7 @@ public final class JcefBrowserView {
             messageRouter = createMessageRouter();
             cefClient.addMessageRouter(messageRouter);
             cefClient.addRequestHandler(new TranscriptRequestHandler());
+            cefClient.addFocusHandler(new TranscriptFocusHandler());
             cefClient.addLoadHandler(new TranscriptLoadHandler());
             cefClient.addLifeSpanHandler(new TranscriptLifeSpanHandler());
             initialBrowserUrl = initialUrl;
@@ -1307,6 +1309,14 @@ public final class JcefBrowserView {
         return encoded.toString();
     }
 
+
+    static final class TranscriptFocusHandler extends CefFocusHandlerAdapter {
+        @Override
+        public boolean onSetFocus(CefBrowser browser, FocusSource source) {
+            // Loading the transcript must not take keyboard focus away from the composer.
+            return source == FocusSource.FOCUS_SOURCE_NAVIGATION;
+        }
+    }
 
     private final class TranscriptLifeSpanHandler extends CefLifeSpanHandlerAdapter {
         @Override

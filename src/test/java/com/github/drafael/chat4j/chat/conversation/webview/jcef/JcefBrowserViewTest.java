@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.cef.handler.CefFocusHandler.FocusSource.FOCUS_SOURCE_NAVIGATION;
+import static org.cef.handler.CefFocusHandler.FocusSource.FOCUS_SOURCE_SYSTEM;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -116,6 +118,16 @@ class JcefBrowserViewTest {
     void navigationDecision_whenUnsafeNavigationWithoutUserGesture_returnsBlock() {
         assertThat(JcefBrowserView.navigationDecision("data:text/html;base64,PHNjcmlwdD4=", false))
                 .isEqualTo(JcefBrowserView.NavigationDecision.BLOCK);
+    }
+
+    @Test
+    @DisplayName("Transcript navigation cannot take focus, but normal browser focus is allowed")
+    void onSetFocus_whenBrowserRequestsFocus_blocksOnlyNavigation() {
+        var subject = new JcefBrowserView.TranscriptFocusHandler();
+        CefBrowser browser = mock(CefBrowser.class);
+
+        assertThat(subject.onSetFocus(browser, FOCUS_SOURCE_NAVIGATION)).isTrue();
+        assertThat(subject.onSetFocus(browser, FOCUS_SOURCE_SYSTEM)).isFalse();
     }
 
     @Test
