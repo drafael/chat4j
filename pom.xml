@@ -6,7 +6,7 @@
 
     <groupId>com.github.drafael.chat4j</groupId>
     <artifactId>chat4j</artifactId>
-    <version>26.12.1</version>
+    <version>26.12.2</version>
     <packaging>jar</packaging>
 
     <name>Chat4J</name>
@@ -169,7 +169,7 @@
         <dependency>
             <groupId>com.anthropic</groupId>
             <artifactId>anthropic-java</artifactId>
-            <version>2.57.0</version>
+            <version>3.21.0</version>
         </dependency>
 
         <!-- Utilities -->

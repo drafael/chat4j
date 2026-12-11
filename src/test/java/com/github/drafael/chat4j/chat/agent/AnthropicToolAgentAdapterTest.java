@@ -321,10 +321,12 @@ class AnthropicToolAgentAdapterTest {
 
         AtomicReference<String> authorizationHeader = new AtomicReference<>();
         AtomicReference<String> copilotIntegrationHeader = new AtomicReference<>();
+        AtomicReference<String> apiVersion = new AtomicReference<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/messages", exchange -> {
             authorizationHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
             copilotIntegrationHeader.set(exchange.getRequestHeaders().getFirst("Copilot-Integration-Id"));
+            apiVersion.set(exchange.getRequestHeaders().getFirst("anthropic-version"));
             byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
@@ -355,6 +357,7 @@ class AnthropicToolAgentAdapterTest {
             assertThat(result.toolInvocations()).hasSize(1);
             assertThat(authorizationHeader.get()).isEqualTo("Bearer test-token");
             assertThat(copilotIntegrationHeader.get()).isEqualTo("copilot-developer-cli");
+            assertThat(apiVersion.get()).isEqualTo("2023-06-01");
         } finally {
             server.stop(0);
         }

@@ -65,14 +65,16 @@ class AnthropicModelInfoTest {
     }
 
     @Test
-    @DisplayName("Anthropic SDK metadata supplies display names and optional token limits without invented prices")
-    void fetchModelInfos_providerReturnsLimits_preservesSdkMetadata() throws Exception {
+    @DisplayName("Model metadata retains token limits and terminates on an empty final page")
+    void fetchModelInfos_providerReturnsLimitsAndEmptyFinalPage_preservesSdkMetadata() throws Exception {
+        var requests = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/models", exchange -> {
-            String page = exchange.getRequestURI().getRawQuery() == null ? """
+            int pageNumber = requests.incrementAndGet();
+            String page = pageNumber == 1 ? """
                     {"data":[{"id":"claude-test","type":"model","display_name":"Claude Test",
                       "created_at":"2026-01-01T00:00:00Z","max_input_tokens":200000,"max_tokens":64000}],
-                      "has_more":false,"first_id":"claude-test","last_id":"claude-test"}
+                      "has_more":true,"first_id":"claude-test","last_id":"claude-test"}
                     """ : """
                     {"data":[],"has_more":false,"first_id":null,"last_id":null}
                     """;
@@ -100,6 +102,7 @@ class AnthropicModelInfoTest {
             assertThat(info.contextWindowTokens()).isNull();
             assertThat(info.inputUsdPerMillion()).isNull();
             assertThat(info.outputUsdPerMillion()).isNull();
+            assertThat(requests).hasValue(2);
         } finally {
             server.stop(0);
         }

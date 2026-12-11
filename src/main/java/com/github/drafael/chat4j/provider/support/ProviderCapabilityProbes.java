@@ -329,10 +329,11 @@ final class ProviderCapabilityProbes {
 
     private static Optional<byte[]> fetchJson(String endpoint, String provider, String apiKey) {
         try {
+            URI uri = URI.create(endpoint);
             return sendJson(new HttpExchangeRequest(
                     "GET",
-                    URI.create(endpoint),
-                    authHeaders(provider, apiKey),
+                    uri,
+                    authHeaders(uri, provider, apiKey),
                     HttpBody.empty(),
                     BODY_READ_TIMEOUT,
                     MAX_RESPONSE_BYTES
@@ -346,11 +347,12 @@ final class ProviderCapabilityProbes {
     }
 
     private static Optional<byte[]> postJson(String endpoint, String modelId, String provider, String apiKey) throws Exception {
-        Map<String, String> headers = new java.util.LinkedHashMap<>(authHeaders(provider, apiKey));
+        URI uri = URI.create(endpoint);
+        Map<String, String> headers = new java.util.LinkedHashMap<>(authHeaders(uri, provider, apiKey));
         headers.put("Content-Type", "application/json");
         return sendJson(new HttpExchangeRequest(
                 "POST",
-                URI.create(endpoint),
+                uri,
                 headers,
                 HttpBody.bytes(JSON.writeBytes(Map.of("name", modelId))),
                 BODY_READ_TIMEOUT,
@@ -363,14 +365,14 @@ final class ProviderCapabilityProbes {
         return response.successful() ? Optional.of(response.body()) : Optional.empty();
     }
 
-    private static Map<String, String> authHeaders(String provider, String apiKey) {
+    private static Map<String, String> authHeaders(URI endpoint, String provider, String apiKey) {
         Map<String, String> headers = new java.util.LinkedHashMap<>();
         if (StringUtils.isBlank(apiKey)) {
             return headers;
         }
         if (containsAny(provider, Set.of("anthropic"))) {
             headers.put("x-api-key", apiKey);
-            headers.put("anthropic-version", "2023-06-01");
+            headers.put(AnthropicApiVersion.HEADER, AnthropicApiVersion.forEndpoint(endpoint));
         } else if (containsAny(provider, GOOGLE_AI_PROVIDER_HINTS)) {
             headers.put("x-goog-api-key", apiKey);
             headers.put("Authorization", "Bearer %s".formatted(apiKey));

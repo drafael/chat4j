@@ -8,6 +8,7 @@ import com.github.drafael.chat4j.http.HttpExchangeResponse;
 import com.github.drafael.chat4j.http.HttpTransport;
 import com.github.drafael.chat4j.http.JavaNetHttpTransport;
 import com.github.drafael.chat4j.provider.api.Role;
+import com.github.drafael.chat4j.provider.support.AnthropicApiVersion;
 import com.github.drafael.chat4j.provider.support.AttachmentProjectionPlan;
 import com.github.drafael.chat4j.provider.support.AttachmentProjectionPlan.ProjectedMessage;
 import com.github.drafael.chat4j.provider.support.ClaudeReasoningSupport;
@@ -186,10 +187,12 @@ final class AnthropicToolAgentAdapter implements AgentProviderAdapter {
 
             Map<String, String> headers = authHeaders();
             headers.put("Content-Type", "application/json");
-            headers.put("anthropic-version", "2023-06-01");
+            URI endpoint = URI.create(messagesEndpoint(baseUrl));
+            headers.put(AnthropicApiVersion.HEADER, authMode == AuthMode.COPILOT_BEARER
+                    ? AnthropicApiVersion.LEGACY : AnthropicApiVersion.forEndpoint(endpoint));
             var httpRequest = new HttpExchangeRequest(
                     "POST",
-                    URI.create(messagesEndpoint(baseUrl)),
+                    endpoint,
                     headers,
                     HttpBody.bytes(JSON.writeBytes(payload)),
                     Duration.ofSeconds(60),

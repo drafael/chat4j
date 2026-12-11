@@ -1,6 +1,5 @@
 package com.github.drafael.chat4j.provider.capability.chat.impl;
 
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.github.drafael.chat4j.provider.api.AuthType;
 import com.github.drafael.chat4j.provider.api.Message;
 import com.github.drafael.chat4j.provider.api.ProviderCapabilities;
@@ -83,6 +82,7 @@ class DeepSeekAnthropicWebSearchClientTest {
                 .contains("\"system\"");
         assertThat(request.apiKeyValue()).isEqualTo("test-key");
         assertThat(request.authorizationValue()).isNull();
+        assertThat(request.apiVersion().get()).containsExactly("2023-06-01");
         assertThat(registrations).hasValue(1);
         assertThat(clears).hasValue(1);
     }
@@ -302,10 +302,7 @@ class DeepSeekAnthropicWebSearchClientTest {
     private DeepSeekAnthropicWebSearchClient subject(String baseUrl) {
         return new DeepSeekAnthropicWebSearchClient(
                 ProviderAttachmentTestSupport.authority(),
-                (apiKey, sdkBaseUrl) -> AnthropicOkHttpClient.builder()
-                        .apiKey(apiKey)
-                        .baseUrl(sdkBaseUrl)
-                        .build(),
+                DeepSeekAnthropicWebSearchClient.ClientFactory.PRODUCTION,
                 baseUrl
         );
     }
@@ -314,6 +311,7 @@ class DeepSeekAnthropicWebSearchClientTest {
         AtomicReference<String> body = new AtomicReference<>();
         AtomicReference<String> apiKey = new AtomicReference<>();
         AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<List<String>> apiVersion = new AtomicReference<>();
         CountDownLatch requestReceived = new CountDownLatch(1);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/messages", exchange -> {
@@ -321,6 +319,7 @@ class DeepSeekAnthropicWebSearchClientTest {
                 body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                 apiKey.set(exchange.getRequestHeaders().getFirst("x-api-key"));
                 authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+                apiVersion.set(exchange.getRequestHeaders().get("anthropic-version"));
                 requestReceived.countDown();
                 handler.handle(exchange);
             } catch (Exception e) {
@@ -330,7 +329,7 @@ class DeepSeekAnthropicWebSearchClientTest {
         });
         server.start();
         String baseUrl = "http://127.0.0.1:%d".formatted(server.getAddress().getPort());
-        return new CapturedRequest(baseUrl, body, apiKey, authorization, requestReceived);
+        return new CapturedRequest(baseUrl, body, apiKey, authorization, apiVersion, requestReceived);
     }
 
     private void respondSse(HttpExchange exchange, String body) throws IOException {
@@ -398,6 +397,7 @@ class DeepSeekAnthropicWebSearchClientTest {
             AtomicReference<String> body,
             AtomicReference<String> apiKey,
             AtomicReference<String> authorization,
+            AtomicReference<List<String>> apiVersion,
             CountDownLatch requestReceived
     ) {
         String awaitBody() throws InterruptedException {
