@@ -1,7 +1,6 @@
 package com.github.drafael.chat4j.provider.capability.chat.impl;
 
 import com.anthropic.client.AnthropicClient;
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.MessageCreateParams;
@@ -24,6 +23,7 @@ import com.github.drafael.chat4j.provider.api.content.ContentPart;
 import com.github.drafael.chat4j.provider.api.content.WebSearchSource;
 import com.github.drafael.chat4j.provider.capability.chat.ChatCompletionClient;
 import com.github.drafael.chat4j.provider.core.ProviderRuntime;
+import com.github.drafael.chat4j.provider.support.AnthropicApiVersion;
 import com.github.drafael.chat4j.provider.support.AttachmentProjectionPlan;
 import com.github.drafael.chat4j.provider.support.AttachmentProjectionPlan.ProjectedMessage;
 import com.github.drafael.chat4j.provider.support.DeepSeekNativeWebSearchSupport;
@@ -250,10 +250,9 @@ public class DeepSeekAnthropicWebSearchClient implements ChatCompletionClient {
                 .filter(StringUtils::isNotBlank)
                 .map(text -> ContentBlockParam.ofText(TextBlockParam.builder().text(text).build()))
                 .toList();
-        return MessageParam.builder()
-                .role(message.role() == Role.USER ? MessageParam.Role.USER : MessageParam.Role.ASSISTANT)
-                .contentOfBlockParams(blocks)
-                .build();
+        return message.role() == Role.USER
+                ? MessageParam.ofUserOfContentBlockParams(blocks)
+                : MessageParam.ofAssistantOfContentBlockParams(blocks);
     }
 
     private List<TextBlockParam> systemBlocks(AttachmentProjectionPlan projectionPlan) {
@@ -300,10 +299,8 @@ public class DeepSeekAnthropicWebSearchClient implements ChatCompletionClient {
 
     @FunctionalInterface
     interface ClientFactory {
-        ClientFactory PRODUCTION = (apiKey, baseUrl) -> AnthropicOkHttpClient.builder()
-                .apiKey(apiKey)
-                .baseUrl(baseUrl)
-                .build();
+        ClientFactory PRODUCTION = (apiKey, baseUrl) ->
+                AnthropicApiVersion.sdkClientBuilder(baseUrl, apiKey).build();
 
         AnthropicClient create(String apiKey, String baseUrl);
     }

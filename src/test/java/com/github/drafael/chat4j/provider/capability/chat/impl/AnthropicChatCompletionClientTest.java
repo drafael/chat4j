@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -307,6 +308,73 @@ class AnthropicChatCompletionClientTest {
                 .hasMessage("Native Web Search is unavailable for this Anthropic model or endpoint.");
     }
 
+    @Test
+    @DisplayName("Anthropic projects documents only in user turns and retains the compatible wire headers")
+    void streamCompletion_whenHistoryContainsDocuments_preservesRoleSpecificWireContract() throws Exception {
+        Path document = Files.writeString(tempDir.resolve("notes.txt"), "Document evidence");
+        var file = new FilePart(new AttachmentRef(null, document.toString(), "notes.txt", "text/plain", Files.size(document), "sha"));
+        var request = new AtomicReference<Map<?, ?>>();
+        var apiVersion = new AtomicReference<List<String>>();
+        var apiKey = new AtomicReference<String>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/messages", exchange -> {
+            try (exchange) {
+                request.set(JsonCodec.standard().read(exchange.getRequestBody().readAllBytes(), Map.class));
+                apiVersion.set(exchange.getRequestHeaders().get("anthropic-version"));
+                apiKey.set(exchange.getRequestHeaders().getFirst("x-api-key"));
+                byte[] body = """
+                        event: content_block_delta
+                        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Answer"}}
+
+                        event: message_stop
+                        data: {"type":"message_stop"}
+
+                        """.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        server.start();
+        try {
+            String endpoint = "http://127.0.0.1:%d".formatted(server.getAddress().getPort());
+            subject.streamCompletion(
+                    runtime(endpoint),
+                    List.of(Message.system("Instructions"), Message.user(List.of(file)),
+                            Message.assistant(List.of(file)), Message.user("Continue")),
+                    ReasoningLevel.OFF,
+                    ignored -> { },
+                    ignored -> { },
+                    () -> false,
+                    ignored -> { },
+                    () -> { }
+            );
+
+            assertThat(apiVersion.get()).containsExactly("2023-06-01");
+            assertThat(apiKey.get()).isEqualTo("test-key");
+            assertThat(request.get().keySet().stream().map(Object::toString)).doesNotContain("temperature", "top_p", "top_k");
+            assertThat(request.get().get("system")).isEqualTo(List.of(Map.of("type", "text", "text", "Instructions")));
+            var messages = (List<?>) request.get().get("messages");
+            assertThat(messages).hasSize(3);
+            var user = (Map<?, ?>) messages.getFirst();
+            var assistant = (Map<?, ?>) messages.get(1);
+            assertThat(user.get("role")).isEqualTo("user");
+            assertThat((List<?>) user.get("content")).singleElement().satisfies(block -> {
+                var content = (Map<?, ?>) block;
+                assertThat(content.get("type")).isEqualTo("document");
+                assertThat(content.get("citations")).isEqualTo(Map.of("enabled", true));
+            });
+            assertThat(assistant.get("role")).isEqualTo("assistant");
+            assertThat((List<?>) assistant.get("content")).singleElement().satisfies(block -> {
+                var content = (Map<?, ?>) block;
+                assertThat(content.get("type")).isEqualTo("text");
+                assertThat(content.get("text")).asString().contains("notes.txt");
+            });
+        } finally {
+            server.stop(0);
+        }
+    }
+
     private Map<?, ?> captureRequest(String model, ReasoningLevel reasoningLevel, Consumer<String> onThinkingToken) throws Exception {
         var capturedRequest = new AtomicReference<Map<?, ?>>();
         HttpServer server = startServer("""
@@ -399,7 +467,7 @@ class AnthropicChatCompletionClientTest {
                 null,
                 "https://api.anthropic.com",
                 List.of(),
-                ProviderCapabilities.chatAndModels(),
+                ProviderCapabilities.chatModelsImagesAndFiles(),
                 value -> value
         );
         return new ProviderRuntime(descriptor, "ANTHROPIC_API_KEY", baseUrl, "test-key", model);

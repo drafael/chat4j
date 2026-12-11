@@ -1,12 +1,12 @@
 package com.github.drafael.chat4j.provider.capability.models.impl;
 
 import com.anthropic.client.AnthropicClient;
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.models.models.ModelInfo;
 import com.anthropic.models.models.ModelListPage;
 import com.github.drafael.chat4j.provider.api.ProviderModelInfo;
 import com.github.drafael.chat4j.provider.capability.models.ModelCatalogClient;
 import com.github.drafael.chat4j.provider.core.ProviderRuntime;
+import com.github.drafael.chat4j.provider.support.AnthropicApiVersion;
 import com.github.drafael.chat4j.provider.support.ModelOrdering;
 
 import java.time.Duration;
@@ -21,9 +21,10 @@ public class AnthropicModelCatalogClient implements ModelCatalogClient {
 
     @Override
     public Map<String, ProviderModelInfo> fetchModelInfos(@NonNull ProviderRuntime runtime) {
-        AnthropicClient client = AnthropicOkHttpClient.builder()
-                .apiKey(runtime.apiKey()).baseUrl(runtime.baseUrl())
-                .timeout(Duration.ofSeconds(4)).maxRetries(0).build();
+        AnthropicClient client = AnthropicApiVersion.sdkClientBuilder(runtime.baseUrl(), runtime.apiKey())
+                .timeout(Duration.ofSeconds(4))
+                .maxRetries(0)
+                .build();
         try {
             return fetchCatalog(client).stream()
                     .map(model -> ProviderModelInfo.builder()
@@ -39,10 +40,7 @@ public class AnthropicModelCatalogClient implements ModelCatalogClient {
 
     @Override
     public List<String> fetchModels(ProviderRuntime runtime) {
-        AnthropicClient client = AnthropicOkHttpClient.builder()
-                .apiKey(runtime.apiKey())
-                .baseUrl(runtime.baseUrl())
-                .build();
+        AnthropicClient client = AnthropicApiVersion.sdkClientBuilder(runtime.baseUrl(), runtime.apiKey()).build();
 
         try {
             return fetchCatalog(client).stream()
@@ -64,7 +62,7 @@ public class AnthropicModelCatalogClient implements ModelCatalogClient {
         ModelListPage page = client.models().list();
         while (!Thread.currentThread().isInterrupted()) {
             models.addAll(page.data());
-            // SDK 2.57.0's auto-pager ignores has_more when the final page has a last_id.
+            // Honor an explicit final page even when it still has a last_id.
             if (!page.hasMore().orElseGet(page::hasNextPage)) {
                 break;
             }

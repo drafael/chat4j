@@ -1,7 +1,6 @@
 package com.github.drafael.chat4j.provider.capability.chat.impl;
 
 import com.anthropic.client.AnthropicClient;
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.core.JsonValue;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.models.messages.Base64ImageSource;
@@ -24,6 +23,7 @@ import com.github.drafael.chat4j.provider.api.content.CitationRef;
 import com.github.drafael.chat4j.provider.api.content.ContentPart;
 import com.github.drafael.chat4j.provider.capability.chat.ChatCompletionClient;
 import com.github.drafael.chat4j.provider.core.ProviderRuntime;
+import com.github.drafael.chat4j.provider.support.AnthropicApiVersion;
 import com.github.drafael.chat4j.provider.support.AttachmentProjectionPlan;
 import com.github.drafael.chat4j.provider.support.AttachmentProjectionPlan.ExtractedText;
 import com.github.drafael.chat4j.provider.support.AttachmentProjectionPlan.Label;
@@ -171,10 +171,7 @@ public class AnthropicChatCompletionClient implements ChatCompletionClient {
         if (shouldStop(isCancelled)) {
             return;
         }
-        AnthropicClient client = AnthropicOkHttpClient.builder()
-                .apiKey(runtime.apiKey())
-                .baseUrl(runtime.baseUrl())
-                .build();
+        AnthropicClient client = AnthropicApiVersion.sdkClientBuilder(runtime.baseUrl(), runtime.apiKey()).build();
         try {
             try (StreamResponse<RawMessageStreamEvent> stream = client.messages().createStreaming(params)) {
                 registerActiveStream.accept(stream);
@@ -265,13 +262,13 @@ public class AnthropicChatCompletionClient implements ChatCompletionClient {
     }
 
     private MessageParam toParam(ProjectedMessage message) {
-        MessageParam.Builder builder = MessageParam.builder()
-                .role(message.role() == Role.USER ? MessageParam.Role.USER : MessageParam.Role.ASSISTANT);
         List<ContentBlockParam> blocks = message.parts().stream()
                 .map(this::mapPart)
                 .flatMap(Optional::stream)
                 .toList();
-        return builder.contentOfBlockParams(blocks).build();
+        return message.role() == Role.USER
+                ? MessageParam.ofUserOfContentBlockParams(blocks)
+                : MessageParam.ofAssistantOfContentBlockParams(blocks);
     }
 
     private Optional<ContentBlockParam> mapPart(ProjectedPart part) {
