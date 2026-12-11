@@ -91,15 +91,15 @@ public class OpenAiModelCatalogClient implements ModelCatalogClient {
                     .apiKey(runtime.apiKey())
                     .baseUrl(runtime.baseUrl())
                     .build();
-            List<String> models = client.models().list().data().stream()
-                    .filter(model -> isSupportedChatModel(runtime, model.id()))
+            List<String> models = client.models().list().dataOrThrow().stream()
+                    .filter(model -> isSupportedChatModel(runtime, model.idOrThrow()))
                     .sorted((left, right) -> {
-                        int byRecency = ModelOrdering.compareByRecency(left.id(), right.id());
+                        int byRecency = ModelOrdering.compareByRecency(left.idOrThrow(), right.idOrThrow());
                         return byRecency != 0
                                 ? byRecency
-                                : Long.compare(right.created(), left.created());
+                                : Long.compare(right.createdOrThrow(), left.createdOrThrow());
                     })
-                    .map(Model::id)
+                    .map(Model::idOrThrow)
                     .toList();
 
             if (Thread.currentThread().isInterrupted()) {

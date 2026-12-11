@@ -110,10 +110,10 @@ class OpenAiChatCompletionClientTest {
 
             assertThat(input).hasSize(1);
             var easyMessage = input.getFirst().asEasyInputMessage();
-            assertThat(easyMessage.role().known()).isEqualTo(EasyInputMessage.Role.Known.USER);
-            assertThat(easyMessage.content().asResponseInputMessageContentList())
+            assertThat(easyMessage.roleOrThrow().known()).isEqualTo(EasyInputMessage.Role.Known.USER);
+            assertThat(easyMessage.contentOrThrow().asResponseInputMessageContentList())
                     .satisfiesExactly(
-                            content -> assertThat(content.asInputText().text()).isEqualTo("Describe this screenshot"),
+                            content -> assertThat(content.asInputText().textOrThrow()).isEqualTo("Describe this screenshot"),
                             content -> assertThat(content.asInputImage().imageUrl())
                                     .contains("data:image/png;base64,AQID")
                     );
@@ -158,14 +158,14 @@ class OpenAiChatCompletionClientTest {
                     message
             );
 
-            var hostedContent = hosted.messages().getFirst().asUser().content();
+            var hostedContent = hosted.messagesOrThrow().getFirst().asUser().contentOrThrow();
             assertThat(hostedContent.isArrayOfContentParts()).isTrue();
             assertThat(hostedContent.asArrayOfContentParts())
                     .filteredOn(part -> part.isImageUrl())
                     .singleElement()
-                    .satisfies(part -> assertThat(part.asImageUrl().imageUrl().url())
+                    .satisfies(part -> assertThat(part.asImageUrl().imageUrlOrThrow().urlOrThrow())
                             .isEqualTo("data:image/png;base64,AQID"));
-            var customContent = custom.messages().getFirst().asUser().content();
+            var customContent = custom.messagesOrThrow().getFirst().asUser().contentOrThrow();
             assertThat(customContent.isText()).isTrue();
             assertThat(customContent.asText())
                     .contains("Describe this screenshot", "img.png")
@@ -189,10 +189,10 @@ class OpenAiChatCompletionClientTest {
 
         assertThat(input).singleElement().satisfies(item -> {
             var message = item.asEasyInputMessage();
-            assertThat(message.role().known()).isEqualTo(EasyInputMessage.Role.Known.USER);
-            assertThat(message.content().asResponseInputMessageContentList())
+            assertThat(message.roleOrThrow().known()).isEqualTo(EasyInputMessage.Role.Known.USER);
+            assertThat(message.contentOrThrow().asResponseInputMessageContentList())
                     .singleElement()
-                    .satisfies(content -> assertThat(content.asInputText().text()).isEqualTo("Continue."));
+                    .satisfies(content -> assertThat(content.asInputText().textOrThrow()).isEqualTo("Continue."));
         });
     }
 
@@ -345,11 +345,11 @@ class OpenAiChatCompletionClientTest {
         when(responses.createStreaming(any(ResponseCreateParams.class))).thenReturn(stream);
         when(stream.stream()).thenReturn(Stream.of(deltaEvent, failedEvent));
         when(deltaEvent.outputTextDelta()).thenReturn(Optional.of(textDelta));
-        when(textDelta.delta()).thenReturn("partial");
+        when(textDelta.delta()).thenReturn(Optional.of("partial"));
         when(failedEvent.failed()).thenReturn(Optional.of(failed));
-        when(failed.response()).thenReturn(response);
+        when(failed.response()).thenReturn(Optional.of(response));
         when(response.error()).thenReturn(Optional.of(error));
-        when(error.message()).thenReturn("invalid reasoning_effort: low");
+        when(error.message()).thenReturn(Optional.of("invalid reasoning_effort: low"));
 
         assertThatThrownBy(() -> invokeStreamCopilotCompletion(
                 plan,
@@ -394,15 +394,15 @@ class OpenAiChatCompletionClientTest {
         when(failedStream.stream()).thenReturn(Stream.of(reasoningEvent, failedEvent));
         when(successfulStream.stream()).thenReturn(Stream.of(successfulDeltaEvent, completedEvent));
         when(successfulDeltaEvent.outputTextDelta()).thenReturn(Optional.of(successfulTextDelta));
-        when(successfulTextDelta.delta()).thenReturn("answer");
+        when(successfulTextDelta.delta()).thenReturn(Optional.of("answer"));
         when(reasoningEvent.reasoningSummaryTextDelta()).thenReturn(Optional.of(summaryDelta));
-        when(summaryDelta.delta()).thenReturn("");
+        when(summaryDelta.delta()).thenReturn(Optional.of(""));
         when(reasoningEvent.reasoningTextDelta()).thenReturn(Optional.of(rawDelta));
-        when(rawDelta.delta()).thenReturn("");
+        when(rawDelta.delta()).thenReturn(Optional.of(""));
         when(failedEvent.failed()).thenReturn(Optional.of(failed));
-        when(failed.response()).thenReturn(failedResponse);
+        when(failed.response()).thenReturn(Optional.of(failedResponse));
         when(failedResponse.error()).thenReturn(Optional.of(error));
-        when(error.message()).thenReturn("invalid reasoning_effort: low");
+        when(error.message()).thenReturn(Optional.of("invalid reasoning_effort: low"));
         when(completedEvent.completed()).thenReturn(Optional.of(mock(ResponseCompletedEvent.class)));
 
         assertThatCode(() -> invokeStreamCopilotCompletion(
@@ -444,11 +444,11 @@ class OpenAiChatCompletionClientTest {
                     throw new IllegalStateException("invalid reasoning_effort: low");
                 })
         ));
-        when(chunk._additionalProperties()).thenReturn(emptyMap());
-        when(chunk.choices()).thenReturn(List.of(choice));
-        when(choice._additionalProperties()).thenReturn(emptyMap());
-        when(choice.delta()).thenReturn(delta);
-        when(delta._additionalProperties()).thenReturn(emptyMap());
+        when(chunk._allProperties()).thenReturn(emptyMap());
+        when(chunk.choices()).thenReturn(Optional.of(List.of(choice)));
+        when(choice._allProperties()).thenReturn(emptyMap());
+        when(choice.delta()).thenReturn(Optional.of(delta));
+        when(delta._allProperties()).thenReturn(emptyMap());
         when(delta.content()).thenReturn(Optional.of("partial"));
 
         assertThatThrownBy(() -> invokeStreamCopilotCompletion(
@@ -494,12 +494,12 @@ class OpenAiChatCompletionClientTest {
                 })
         ));
         when(successfulStream.stream()).thenReturn(Stream.of(chunk));
-        when(chunk._additionalProperties()).thenReturn(emptyMap());
-        when(chunk.choices()).thenReturn(List.of(choice));
-        when(choice._additionalProperties()).thenReturn(emptyMap());
-        when(choice.delta()).thenReturn(delta);
+        when(chunk._allProperties()).thenReturn(emptyMap());
+        when(chunk.choices()).thenReturn(Optional.of(List.of(choice)));
+        when(choice._allProperties()).thenReturn(emptyMap());
+        when(choice.delta()).thenReturn(Optional.of(delta));
         when(choice.finishReason()).thenReturn(Optional.of(mock(ChatCompletionChunk.Choice.FinishReason.class)));
-        when(delta._additionalProperties()).thenReturn(emptyMap());
+        when(delta._allProperties()).thenReturn(emptyMap());
         when(delta.content()).thenReturn(Optional.of(""), Optional.of("answer"));
 
         assertThatCode(() -> invokeStreamCopilotCompletion(
@@ -535,11 +535,11 @@ class OpenAiChatCompletionClientTest {
         when(chat.completions()).thenReturn(completions);
         when(completions.createStreaming(any(ChatCompletionCreateParams.class))).thenReturn(stream);
         when(stream.stream()).thenReturn(Stream.of(chunk));
-        when(chunk._additionalProperties()).thenReturn(emptyMap());
-        when(chunk.choices()).thenReturn(List.of(choice));
-        when(choice._additionalProperties()).thenReturn(emptyMap());
-        when(choice.delta()).thenReturn(delta);
-        when(delta._additionalProperties()).thenReturn(emptyMap());
+        when(chunk._allProperties()).thenReturn(emptyMap());
+        when(chunk.choices()).thenReturn(Optional.of(List.of(choice)));
+        when(choice._allProperties()).thenReturn(emptyMap());
+        when(choice.delta()).thenReturn(Optional.of(delta));
+        when(delta._allProperties()).thenReturn(emptyMap());
         when(delta.content()).thenReturn(Optional.of("partial"));
 
         assertThatThrownBy(() -> invokeStreamCopilotCompletion(
@@ -607,11 +607,11 @@ class OpenAiChatCompletionClientTest {
         when(responses.createStreaming(any(ResponseCreateParams.class))).thenReturn(stream);
         when(stream.stream()).thenReturn(Stream.of(deltaEvent, failedEvent));
         when(deltaEvent.outputTextDelta()).thenReturn(Optional.of(textDelta));
-        when(textDelta.delta()).thenReturn("partial");
+        when(textDelta.delta()).thenReturn(Optional.of("partial"));
         when(failedEvent.failed()).thenReturn(Optional.of(failed));
-        when(failed.response()).thenReturn(response);
+        when(failed.response()).thenReturn(Optional.of(response));
         when(response.error()).thenReturn(Optional.of(error));
-        when(error.message()).thenReturn("model does not support Responses API");
+        when(error.message()).thenReturn(Optional.of("model does not support Responses API"));
 
         assertThatThrownBy(() -> invokeStreamCopilotCompletion(
                 plan,
@@ -646,9 +646,9 @@ class OpenAiChatCompletionClientTest {
         when(responses.createStreaming(any(ResponseCreateParams.class))).thenReturn(stream);
         when(stream.stream()).thenReturn(Stream.of(event));
         when(event.failed()).thenReturn(Optional.of(failed));
-        when(failed.response()).thenReturn(response);
+        when(failed.response()).thenReturn(Optional.of(response));
         when(response.error()).thenReturn(Optional.of(error));
-        when(error.message()).thenReturn("provider terminal failure");
+        when(error.message()).thenReturn(Optional.of("provider terminal failure"));
 
         assertThatThrownBy(() -> invokeStreamCopilotCompletion(plan, client))
                 .hasRootCauseInstanceOf(IllegalStateException.class)
@@ -676,7 +676,7 @@ class OpenAiChatCompletionClientTest {
         when(responses.createStreaming(any(ResponseCreateParams.class))).thenReturn(stream);
         when(stream.stream()).thenReturn(Stream.of(deltaEvent, completedEvent));
         when(deltaEvent.outputTextDelta()).thenReturn(Optional.of(textDelta));
-        when(textDelta.delta()).thenReturn("answer");
+        when(textDelta.delta()).thenReturn(Optional.of("answer"));
         when(completedEvent.completed()).thenReturn(Optional.of(mock(ResponseCompletedEvent.class)));
 
         assertThatCode(() -> invokeStreamCopilotCompletion(plan, client)).doesNotThrowAnyException();
@@ -892,8 +892,61 @@ class OpenAiChatCompletionClientTest {
     }
 
     @Test
-    @DisplayName("OpenRouter Web Search sends the server tool and emits response citation spans")
-    void streamCompletion_whenOpenRouterWebSearchEnabled_sendsServerToolAndEmitsCitation() throws Exception {
+    @DisplayName("The Responses SDK decodes streamed text and typed URL citations")
+    void streamCompletion_whenResponsesSendsTypedAnnotation_preservesCitation() throws Exception {
+        var requestBody = new AtomicReference<String>();
+        List<String> tokens = new ArrayList<>();
+        List<CitationRef> citations = new ArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/responses", exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] body = """
+                    data: {"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"Fact."}
+
+                    data: {"type":"response.output_text.annotation.added","sequence_number":2,"item_id":"msg_1","output_index":0,"content_index":0,"annotation_index":0,"annotation":{"type":"url_citation","url":"https://example.com/fact","title":"Evidence","start_index":0,"end_index":4}}
+
+                    data: {"type":"response.completed","sequence_number":3,"response":{"id":"resp_1","status":"completed"}}
+
+                    """.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var output = exchange.getResponseBody()) {
+                output.write(body);
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+        try {
+            String endpoint = "http://127.0.0.1:%d/v1".formatted(server.getAddress().getPort());
+            subject.streamCompletion(
+                    runtime("OpenAI", "gpt-5.4-mini", endpoint),
+                    List.of(Message.user("Find a fact")),
+                    ReasoningLevel.OFF,
+                    new WebSearchRequestOptions(true),
+                    tokens::add,
+                    ignored -> { },
+                    ignored -> { },
+                    citations::add,
+                    () -> false,
+                    ignored -> { },
+                    () -> { }
+            );
+
+            assertThat(requestBody.get()).contains("\"type\":\"web_search\"", "Find a fact");
+            assertThat(tokens).containsExactly("Fact.");
+            assertThat(citations).singleElement().satisfies(citation -> {
+                assertThat(citation.url()).isEqualTo("https://example.com/fact");
+                assertThat(citation.responseEndIndex()).isEqualTo(4L);
+            });
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("OpenRouter Web Search preserves choice-before-delta citation numbering through optional chunks")
+    void streamCompletion_whenOpenRouterSendsChoiceAndDeltaCitations_preservesCitationOrder() throws Exception {
         var requestBody = new AtomicReference<String>();
         List<CitationRef> citations = new ArrayList<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -902,7 +955,11 @@ class OpenAiChatCompletionClientTest {
             byte[] body = """
                     data: {"id":"chatcmpl","object":"chat.completion.chunk","created":0,"model":"test","choices":[{"index":0,"delta":{"content":"Fact <citation>."},"finish_reason":null}]}
 
-                    data: {"id":"chatcmpl","object":"chat.completion.chunk","created":0,"model":"test","choices":[{"index":0,"delta":{"annotations":[{"type":"url_citation","title":"Example","url":"https://example.com","start_index":5,"end_index":15}]},"finish_reason":"stop"}]}
+                    data: {"id":"chatcmpl","object":"chat.completion.chunk","created":0,"model":"test","choices":[{"index":0,"search_results":[{"title":"First","url":"https://example.com/first"}],"delta":{"annotations":[{"type":"url_citation","title":"Example","url":"https://example.com","start_index":5,"end_index":15}]}}]}
+
+                    data: {"id":"chatcmpl","object":"chat.completion.chunk","created":0,"model":"test","choices":[{"index":0,"finish_reason":"stop"}]}
+
+                    data: {"id":"chatcmpl","object":"chat.completion.chunk","created":0,"model":"test","usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}
 
                     data: [DONE]
 
@@ -937,14 +994,18 @@ class OpenAiChatCompletionClientTest {
             );
 
             assertThat(requestBody.get()).contains("\"type\":\"openrouter:web_search\"");
-            assertThat(citations)
-                    .singleElement()
-                    .satisfies(citation -> {
+            assertThat(citations).satisfiesExactly(
+                    citation -> {
                         assertThat(citation.number()).isEqualTo(1);
+                        assertThat(citation.url()).isEqualTo("https://example.com/first");
+                    },
+                    citation -> {
+                        assertThat(citation.number()).isEqualTo(2);
                         assertThat(citation.url()).isEqualTo("https://example.com");
                         assertThat(citation.responseStartIndex()).isEqualTo(5L);
                         assertThat(citation.responseEndIndex()).isEqualTo(15L);
-                    });
+                    }
+            );
         } finally {
             server.stop(0);
         }
@@ -1567,16 +1628,16 @@ class OpenAiChatCompletionClientTest {
         when(chat.completions()).thenReturn(completions);
         when(completions.createStreaming(any(ChatCompletionCreateParams.class))).thenReturn(stream);
         when(stream.stream()).thenReturn(Stream.of(chunk));
-        when(chunk.choices()).thenReturn(List.of(choice));
-        when(chunk._additionalProperties()).thenReturn(emptyMap());
-        when(choice.delta()).thenReturn(delta);
+        when(chunk.choices()).thenReturn(Optional.of(List.of(choice)));
+        when(chunk._allProperties()).thenReturn(emptyMap());
+        when(choice.delta()).thenReturn(Optional.of(delta));
         when(choice.finishReason()).thenReturn(Optional.of(mock(ChatCompletionChunk.Choice.FinishReason.class)));
-        when(choice._additionalProperties()).thenReturn(emptyMap());
+        when(choice._allProperties()).thenReturn(emptyMap());
         when(delta.content()).thenReturn(Optional.of("done"));
         if (runtime.descriptor().name().equals("Mistral")) {
             when(delta._content()).thenReturn(JsonField.of("done"));
         }
-        when(delta._additionalProperties()).thenReturn(emptyMap());
+        when(delta._allProperties()).thenReturn(emptyMap());
         var captor = ArgumentCaptor.forClass(ChatCompletionCreateParams.class);
 
         invokeStreamWithChatCompletions(runtime, plan, client, reasoningLevel);
