@@ -945,8 +945,8 @@ class OpenAiChatCompletionClientTest {
     }
 
     @Test
-    @DisplayName("OpenRouter Web Search tolerates optional chunks and emits response citation spans")
-    void streamCompletion_whenOpenRouterWebSearchEnabled_sendsServerToolAndEmitsCitation() throws Exception {
+    @DisplayName("OpenRouter Web Search preserves choice-before-delta citation numbering through optional chunks")
+    void streamCompletion_whenOpenRouterSendsChoiceAndDeltaCitations_preservesCitationOrder() throws Exception {
         var requestBody = new AtomicReference<String>();
         List<CitationRef> citations = new ArrayList<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -955,7 +955,7 @@ class OpenAiChatCompletionClientTest {
             byte[] body = """
                     data: {"id":"chatcmpl","object":"chat.completion.chunk","created":0,"model":"test","choices":[{"index":0,"delta":{"content":"Fact <citation>."},"finish_reason":null}]}
 
-                    data: {"id":"chatcmpl","object":"chat.completion.chunk","created":0,"model":"test","choices":[{"index":0,"delta":{"annotations":[{"type":"url_citation","title":"Example","url":"https://example.com","start_index":5,"end_index":15}]}}]}
+                    data: {"id":"chatcmpl","object":"chat.completion.chunk","created":0,"model":"test","choices":[{"index":0,"search_results":[{"title":"First","url":"https://example.com/first"}],"delta":{"annotations":[{"type":"url_citation","title":"Example","url":"https://example.com","start_index":5,"end_index":15}]}}]}
 
                     data: {"id":"chatcmpl","object":"chat.completion.chunk","created":0,"model":"test","choices":[{"index":0,"finish_reason":"stop"}]}
 
@@ -994,14 +994,18 @@ class OpenAiChatCompletionClientTest {
             );
 
             assertThat(requestBody.get()).contains("\"type\":\"openrouter:web_search\"");
-            assertThat(citations)
-                    .singleElement()
-                    .satisfies(citation -> {
+            assertThat(citations).satisfiesExactly(
+                    citation -> {
                         assertThat(citation.number()).isEqualTo(1);
+                        assertThat(citation.url()).isEqualTo("https://example.com/first");
+                    },
+                    citation -> {
+                        assertThat(citation.number()).isEqualTo(2);
                         assertThat(citation.url()).isEqualTo("https://example.com");
                         assertThat(citation.responseStartIndex()).isEqualTo(5L);
                         assertThat(citation.responseEndIndex()).isEqualTo(15L);
-                    });
+                    }
+            );
         } finally {
             server.stop(0);
         }

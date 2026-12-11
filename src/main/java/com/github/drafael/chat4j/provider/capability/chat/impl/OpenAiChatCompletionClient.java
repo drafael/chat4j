@@ -58,6 +58,7 @@ import org.apache.commons.lang3.exception.ExceptionUtils;
 
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -710,13 +711,24 @@ public class OpenAiChatCompletionClient implements ChatCompletionClient {
             Consumer<CitationRef> onCitation,
             BooleanSupplier isCancelled
     ) {
-        Stream.concat(Stream.of(chunk._allProperties()), choices.stream().map(ChatCompletionChunk.Choice::_allProperties))
+        Stream<Map<String, JsonValue>> choiceProperties = choices.stream().map(this::choiceCitationProperties);
+        Stream<Map<String, JsonValue>> deltaProperties = choices.stream()
+                .flatMap(choice -> choice.delta().stream())
+                .map(ChatCompletionChunk.Choice.Delta::_allProperties);
+        Stream.concat(Stream.of(chunk._allProperties()), Stream.concat(choiceProperties, deltaProperties))
                 .takeWhile(ignored -> !shouldStop(isCancelled))
                 .flatMap(properties -> OpenAiCompatibleCitationMapper.fromAdditionalProperties(properties).stream())
                 .map(citationAccumulator::addNew)
                 .flatMap(Optional::stream)
                 .takeWhile(ignored -> !shouldStop(isCancelled))
                 .forEach(onCitation);
+    }
+
+    private Map<String, JsonValue> choiceCitationProperties(ChatCompletionChunk.Choice choice) {
+        // v5 includes the typed delta in this map; visit it after all choice-level sources to preserve citation numbers.
+        var properties = new LinkedHashMap<>(choice._allProperties());
+        properties.remove("delta");
+        return properties;
     }
 
     private void applyChatCompletionsThinkingHints(
