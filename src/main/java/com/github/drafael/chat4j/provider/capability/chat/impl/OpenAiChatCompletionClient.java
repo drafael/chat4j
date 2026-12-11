@@ -64,6 +64,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
+import static java.util.Collections.emptyList;
 import static java.util.stream.Collectors.joining;
 
 @Slf4j
@@ -469,20 +471,23 @@ public class OpenAiChatCompletionClient implements ChatCompletionClient {
                     if (shouldStop(isCancelled)) {
                         return;
                     }
-                    emitChatCompletionsCitations(chunk, citationAccumulator, trackedOnCitation, isCancelled);
-                    for (ChatCompletionChunk.Choice choice : chunk.choices()) {
+                    List<ChatCompletionChunk.Choice> choices = chunk.choices().orElse(emptyList());
+                    emitChatCompletionsCitations(chunk, choices, citationAccumulator, trackedOnCitation, isCancelled);
+                    for (ChatCompletionChunk.Choice choice : choices) {
                         if (shouldStop(isCancelled)) {
                             return;
                         }
                         terminalChoiceObserved |= choice.finishReason().isPresent();
+                        Optional<ChatCompletionChunk.Choice.Delta> delta = choice.delta();
                         Optional<MistralConversationsApi.Content> mistralContent = Strings.CS.equals(runtime.descriptor().name(), "Mistral")
-                                ? choice.delta()._content().asUnknown().map(value -> value.convert(MistralConversationsApi.Content.class))
+                                ? delta.flatMap(value -> value._content().asUnknown())
+                                        .map(value -> value.convert(MistralConversationsApi.Content.class))
                                 : Optional.empty();
                         if (mistralContent.isPresent()) {
                             emitMistralContent(mistralContent.get(), trackedOnToken,
                                     attemptLevel.enabled() ? trackedOnThinkingToken : ignored -> { }, isCancelled);
                         } else {
-                            choice.delta().content()
+                            delta.flatMap(ChatCompletionChunk.Choice.Delta::content)
                                     .filter(OpenAiChatCompletionClient::shouldEmitOutputDelta)
                                     .ifPresent(trackedOnToken);
                         }
@@ -584,10 +589,18 @@ public class OpenAiChatCompletionClient implements ChatCompletionClient {
                         return;
                     }
                     if (event.failed().isPresent()) {
-                        throw new IllegalStateException(responseFailureMessage(event.failed().get().response()));
+                        String message = event.failed().get().response()
+                                .map(this::responseFailureMessage)
+                                .orElse("OpenAI Responses request failed.");
+                        throw new IllegalStateException(message);
                     }
                     if (event.incomplete().isPresent()) {
-                        throw new IllegalStateException(responseIncompleteMessage(event.incomplete().get().response()));
+                        String reason = event.incomplete().get().response()
+                                .flatMap(Response::incompleteDetails)
+                                .flatMap(Response.IncompleteDetails::reason)
+                                .map(Object::toString)
+                                .orElse("unknown reason");
+                        throw new IllegalStateException("OpenAI Responses request was incomplete: %s".formatted(reason));
                     }
                     if (event.completed().isPresent()) {
                         if (emittedAssistantText.get()) {
@@ -601,7 +614,7 @@ public class OpenAiChatCompletionClient implements ChatCompletionClient {
                         return;
                     }
                     event.outputTextDelta()
-                            .map(ResponseTextDeltaEvent::delta)
+                            .flatMap(ResponseTextDeltaEvent::delta)
                             .filter(OpenAiChatCompletionClient::shouldEmitOutputDelta)
                             .ifPresent(trackedOnToken);
                     if (shouldStop(isCancelled)) {
@@ -610,7 +623,7 @@ public class OpenAiChatCompletionClient implements ChatCompletionClient {
 
                     if (attemptLevel.enabled()) {
                         String reasoningSummaryDelta = event.reasoningSummaryTextDelta()
-                                .map(ResponseReasoningSummaryTextDeltaEvent::delta)
+                                .flatMap(ResponseReasoningSummaryTextDeltaEvent::delta)
                                 .filter(OpenAiChatCompletionClient::shouldEmitOutputDelta)
                                 .orElse(null);
                         if (reasoningSummaryDelta != null) {
@@ -620,14 +633,14 @@ public class OpenAiChatCompletionClient implements ChatCompletionClient {
 
                         if (!emittedReasoningSummary && !shouldStop(isCancelled)) {
                             event.reasoningTextDelta()
-                                    .map(ResponseReasoningTextDeltaEvent::delta)
+                                    .flatMap(ResponseReasoningTextDeltaEvent::delta)
                                     .filter(OpenAiChatCompletionClient::shouldEmitOutputDelta)
                                     .ifPresent(trackedOnThinkingToken);
                         }
                     }
 
                     if (!shouldStop(isCancelled) && event.error().isPresent()) {
-                        throw new IllegalStateException(event.error().get().message());
+                        throw new IllegalStateException(event.error().get().message().orElse("OpenAI Responses stream reported an error."));
                     }
                 }
                 if (shouldStop(isCancelled)) {
@@ -655,16 +668,9 @@ public class OpenAiChatCompletionClient implements ChatCompletionClient {
 
     private String responseFailureMessage(Response response) {
         return response.error()
-                .map(error -> StringUtils.defaultIfBlank(error.message(), "OpenAI Responses request failed."))
+                .flatMap(error -> error.message())
+                .filter(StringUtils::isNotBlank)
                 .orElse("OpenAI Responses request failed.");
-    }
-
-    private String responseIncompleteMessage(Response response) {
-        String reason = response.incompleteDetails()
-                .flatMap(Response.IncompleteDetails::reason)
-                .map(Object::toString)
-                .orElse("unknown reason");
-        return "OpenAI Responses request was incomplete: %s".formatted(reason);
     }
 
     ResponseCreateParams createResponsesParams(
@@ -690,7 +696,8 @@ public class OpenAiChatCompletionClient implements ChatCompletionClient {
             CitationAccumulator citationAccumulator,
             Consumer<CitationRef> onCitation
     ) {
-        OpenAiCompatibleCitationMapper.fromResponseAnnotation(annotation._annotation()).stream()
+        annotation.annotation().map(JsonValue::from).or(() -> annotation._annotation().asUnknown()).stream()
+                .flatMap(value -> OpenAiCompatibleCitationMapper.fromResponseAnnotation(value).stream())
                 .map(citationAccumulator::addNew)
                 .flatMap(Optional::stream)
                 .forEach(onCitation);
@@ -698,29 +705,14 @@ public class OpenAiChatCompletionClient implements ChatCompletionClient {
 
     private void emitChatCompletionsCitations(
             ChatCompletionChunk chunk,
+            List<ChatCompletionChunk.Choice> choices,
             CitationAccumulator citationAccumulator,
             Consumer<CitationRef> onCitation,
             BooleanSupplier isCancelled
     ) {
-        OpenAiCompatibleCitationMapper.fromAdditionalProperties(chunk._additionalProperties()).stream()
-                .map(citationAccumulator::addNew)
-                .flatMap(Optional::stream)
+        Stream.concat(Stream.of(chunk._allProperties()), choices.stream().map(ChatCompletionChunk.Choice::_allProperties))
                 .takeWhile(ignored -> !shouldStop(isCancelled))
-                .forEach(onCitation);
-        if (shouldStop(isCancelled)) {
-            return;
-        }
-        chunk.choices().stream()
-                .flatMap(choice -> OpenAiCompatibleCitationMapper.fromAdditionalProperties(choice._additionalProperties()).stream())
-                .map(citationAccumulator::addNew)
-                .flatMap(Optional::stream)
-                .takeWhile(ignored -> !shouldStop(isCancelled))
-                .forEach(onCitation);
-        if (shouldStop(isCancelled)) {
-            return;
-        }
-        chunk.choices().stream()
-                .flatMap(choice -> OpenAiCompatibleCitationMapper.fromAdditionalProperties(choice.delta()._additionalProperties()).stream())
+                .flatMap(properties -> OpenAiCompatibleCitationMapper.fromAdditionalProperties(properties).stream())
                 .map(citationAccumulator::addNew)
                 .flatMap(Optional::stream)
                 .takeWhile(ignored -> !shouldStop(isCancelled))
@@ -876,9 +868,11 @@ public class OpenAiChatCompletionClient implements ChatCompletionClient {
             return;
         }
 
-        boolean emitted = emitThinkingDeltaFromProperties(choice.delta()._additionalProperties(), onThinkingToken);
+        boolean emitted = choice.delta()
+                .map(delta -> emitThinkingDeltaFromProperties(delta._allProperties(), onThinkingToken))
+                .orElse(false);
         if (!emitted) {
-            emitThinkingDeltaFromProperties(choice._additionalProperties(), onThinkingToken);
+            emitThinkingDeltaFromProperties(choice._allProperties(), onThinkingToken);
         }
     }
 

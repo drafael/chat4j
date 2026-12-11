@@ -6,7 +6,7 @@
 
     <groupId>com.github.drafael.chat4j</groupId>
     <artifactId>chat4j</artifactId>
-    <version>26.12.1</version>
+    <version>26.12.2</version>
     <packaging>jar</packaging>
 
     <name>Chat4J</name>
@@ -23,6 +23,7 @@
         <commons-text.version>1.15.0</commons-text.version>
         <jackson.version>2.23.0</jackson.version>
         <jackson3.version>3.1.9</jackson3.version>
+        <okhttp.version>4.12.1</okhttp.version>
         <zt-exec.version>1.13.0</zt-exec.version>
         <jsoup.version>1.23.2</jsoup.version>
         <jsvg.version>2.1.0</jsvg.version>
@@ -99,6 +100,12 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <!-- Use the OpenAI SDK's OkHttp version even when another SDK has a shorter dependency path. -->
+            <dependency>
+                <groupId>com.squareup.okhttp3</groupId>
+                <artifactId>okhttp</artifactId>
+                <version>${okhttp.version}</version>
+            </dependency>
             <!-- Keep Jimfs's test-only Guava on the patched 33.7 line. -->
             <dependency>
                 <groupId>com.google.guava</groupId>
@@ -162,7 +169,7 @@
         <dependency>
             <groupId>com.openai</groupId>
             <artifactId>openai-java</artifactId>
-            <version>4.50.0</version>
+            <version>5.1.0</version>
         </dependency>
 
         <!-- Anthropic SDK -->
