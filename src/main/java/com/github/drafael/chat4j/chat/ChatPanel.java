@@ -1,6 +1,7 @@
 package com.github.drafael.chat4j.chat;
 
 import com.formdev.flatlaf.FlatClientProperties;
+import com.formdev.flatlaf.util.SystemFileChooser;
 import com.github.drafael.chat4j.chat.agent.AgentOrchestrator;
 import com.github.drafael.chat4j.chat.agent.AgentProviderAdapterFactory;
 import com.github.drafael.chat4j.chat.agent.AgentRunCallbacks;
@@ -20,6 +21,8 @@ import com.github.drafael.chat4j.chat.conversation.ConversationEntry;
 import com.github.drafael.chat4j.chat.conversation.webview.jcef.JcefBrowserView;
 import com.github.drafael.chat4j.chat.conversation.webview.system.SystemWebView;
 import com.github.drafael.chat4j.chat.diagram.DiagramHtmlExporter;
+import com.github.drafael.chat4j.chat.export.image.SvgImageExporter;
+import com.github.drafael.chat4j.chat.export.image.SvgImageExporter.Format;
 import com.github.drafael.chat4j.chat.export.pdf.ConversationPdfExporter;
 import com.github.drafael.chat4j.chat.export.pdf.JcefConversationPdfExporter;
 import com.github.drafael.chat4j.chat.message.ChatMessageView;
@@ -91,9 +94,11 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -137,6 +142,7 @@ import static com.github.drafael.chat4j.chat.AssistantMessageNormalizer.normaliz
 import static com.github.drafael.chat4j.chat.AssistantMessageNormalizer.normalizeThinkingText;
 import static com.github.drafael.chat4j.chat.conversation.webview.shared.TranscriptReadAloudToken.create;
 import static com.github.drafael.chat4j.chat.render.ReadAloudTextExtractor.extract;
+import static com.github.drafael.chat4j.util.ModalDialogSupport.showConfirmDialog;
 import static com.github.drafael.chat4j.util.ModalDialogSupport.showMessageDialog;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
@@ -4556,6 +4562,10 @@ public class ChatPanel extends JPanel {
                 copyTextToClipboard(text);
                 return;
             }
+            if (Strings.CS.equalsAny(action, "export-svg-png", "export-svg-jpeg")) {
+                exportSvgImage(text, Strings.CS.equals(action, "export-svg-png") ? Format.PNG : Format.JPEG);
+                return;
+            }
             if (Strings.CS.equals(action, "export-pdf")) {
                 requestPdfExport();
                 return;
@@ -4687,6 +4697,46 @@ public class ChatPanel extends JPanel {
             }
             refreshWebTranscript(false);
         });
+    }
+
+    private void exportSvgImage(String source, Format format) {
+        if (StringUtils.isBlank(source)) {
+            return;
+        }
+        var chooser = new SystemFileChooser();
+        chooser.setDialogTitle("Save SVG as %s".formatted(format));
+        chooser.setSelectedFile(new File("image.%s".formatted(format.extension())));
+        chooser.setFileFilter(format == Format.PNG
+                ? new SystemFileChooser.FileNameExtensionFilter("PNG images (*.png)", "png")
+                : new SystemFileChooser.FileNameExtensionFilter("JPEG images (*.jpg, *.jpeg)", "jpg", "jpeg"));
+        chooser.putPlatformProperty(SystemFileChooser.WINDOWS_DEFAULT_EXTENSION, format.extension());
+        if (chooser.showSaveDialog(this) != SystemFileChooser.APPROVE_OPTION || chooser.getSelectedFile() == null) {
+            return;
+        }
+
+        Path selected = chooser.getSelectedFile().toPath();
+        Path destination = format.withExtension(selected);
+        // The chooser confirms replacement of the selected path, not the suffix-adjusted path.
+        if (!destination.equals(selected) && Files.exists(destination, LinkOption.NOFOLLOW_LINKS)
+                && showConfirmDialog(
+                        this,
+                        "Replace the existing file?\n%s".formatted(destination),
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.WARNING_MESSAGE
+                ) != JOptionPane.YES_OPTION) {
+            return;
+        }
+        if (removed || shutdownInProgress) {
+            return;
+        }
+
+        runOpenActionInBackground(
+                historyRevision,
+                activeConversationId,
+                "chat4j-export-svg",
+                () -> SvgImageExporter.export(source, destination, format),
+                ignored -> "Unable to save the SVG image as %s.".formatted(format)
+        );
     }
 
     private void openDiagramHtml(String payload) {

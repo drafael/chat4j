@@ -191,12 +191,18 @@
       : "Regenerate This Response";
     var selection = selectedText().trim();
     var diagram = closest(event.target, ".chat4j-mermaid-display");
+    var svgPreview = closest(event.target, "img.svg-preview");
+    var svgSource = svgPreview ? svgPreview._chat4jSvgSource : "";
     var selectedCopy =
       selection.length > 0
         ? '<button data-action="copy-selected"><span class="icon copy" aria-hidden="true"></span><span class="label">Copy Selected Text</span><span class="shortcut">⌘C</span></button><div class="transcript-menu-separator"></div>'
         : "";
     var diagramOpen = diagram
       ? '<button data-action="open-diagram"><span class="icon open-diagram" aria-hidden="true"></span><span class="label">Open Diagram</span><span class="shortcut"></span></button><div class="transcript-menu-separator"></div>'
+      : "";
+    var imageExports = svgSource
+      ? '<button data-action="export-svg-png"><span class="icon open-diagram" aria-hidden="true"></span><span class="label">Save as PNG…</span><span class="shortcut"></span></button>' +
+        '<button data-action="export-svg-jpeg"><span class="icon open-diagram" aria-hidden="true"></span><span class="label">Save as JPEG…</span><span class="shortcut"></span></button><div class="transcript-menu-separator"></div>'
       : "";
     var readAloud = hasReadAloud
       ? '<div class="transcript-menu-separator"></div><button data-action="read-aloud"><span class="icon ' +
@@ -211,6 +217,7 @@
     menu.innerHTML =
       selectedCopy +
       diagramOpen +
+      imageExports +
       '<button data-action="copy"><span class="icon copy" aria-hidden="true"></span><span class="label">Copy Message</span><span class="shortcut"></span></button>' +
       readAloud +
       '<div class="transcript-menu-separator"></div>' +
@@ -235,22 +242,29 @@
             hideTranscriptMenu();
             return;
           }
-          var text =
-            action === "copy-selected"
-              ? menu.getAttribute("data-selected-text")
-              : action === "read-aloud"
-                ? readAloudButton.getAttribute("data-read-aloud-token") || ""
-                : "";
+          var text = "";
+          switch (action) {
+            case "copy-selected":
+              text = menu.getAttribute("data-selected-text");
+              break;
+            case "read-aloud":
+              text = readAloudButton.getAttribute("data-read-aloud-token") || "";
+              break;
+            case "export-svg-png":
+            case "export-svg-jpeg":
+              text = svgSource;
+              break;
+          }
           dispatchTranscriptAction(action, messageIndex, text);
           hideTranscriptMenu();
         };
       },
     );
-    menu.style.left =
-      Math.min(event.clientX, Math.max(0, window.innerWidth - 240)) + "px";
-    menu.style.top =
-      Math.min(event.clientY, Math.max(0, window.innerHeight - 120)) + "px";
     menu.style.display = "block";
+    menu.style.left =
+      Math.max(0, Math.min(event.clientX, window.innerWidth - menu.offsetWidth)) + "px";
+    menu.style.top =
+      Math.max(0, Math.min(event.clientY, window.innerHeight - menu.offsetHeight)) + "px";
   }
   function installSvgPreview(shell, source) {
     var text = source ? source.textContent.trim() : "";
@@ -261,6 +275,7 @@
     var image = document.createElement("img");
     image.className = "svg-preview";
     image.alt = "SVG image";
+    image._chat4jSvgSource = text;
     image.onload = function () {
       if (!shell.isConnected) {
         return;
