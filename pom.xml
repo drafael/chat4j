@@ -6,7 +6,7 @@
 
     <groupId>com.github.drafael.chat4j</groupId>
     <artifactId>chat4j</artifactId>
-    <version>26.12.5</version>
+    <version>26.12.6</version>
     <packaging>jar</packaging>
 
     <name>Chat4J</name>
@@ -23,6 +23,7 @@
         <commons-text.version>1.15.0</commons-text.version>
         <jackson.version>2.23.0</jackson.version>
         <jackson3.version>3.1.9</jackson3.version>
+        <opentelemetry.version>1.67.0</opentelemetry.version>
         <okhttp.version>4.12.1</okhttp.version>
         <zt-exec.version>1.13.0</zt-exec.version>
         <jsoup.version>1.23.2</jsoup.version>
@@ -117,6 +118,14 @@
                 <groupId>tools.jackson</groupId>
                 <artifactId>jackson-bom</artifactId>
                 <version>${jackson3.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- Keep the transitive OpenTelemetry libraries aligned at the CVE-2026-118259 fix. -->
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-bom</artifactId>
+                <version>${opentelemetry.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
