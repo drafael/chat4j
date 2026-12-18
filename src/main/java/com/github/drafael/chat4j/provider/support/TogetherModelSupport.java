@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Hosted-serverless chat catalog refreshed on 2026-12-11; capability snapshots reviewed on 2026-08-15.
+ * Hosted-serverless chat catalog refreshed on 2026-12-18; capability snapshots reviewed on 2026-08-15.
  * Kimi K3 and DeepSeek V4 Pro 0813 reasoning controls updated on 2026-10-04.
  *
  * @see <a href="https://docs.together.ai/docs/serverless/models">Together serverless models</a>
@@ -77,7 +77,9 @@ public final class TogetherModelSupport {
             "tencent/Hy4",
             "thinkingmachines/Inkling-2-Small",
             "stepfun-ai/Step-5",
-            "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot"
+            "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1214-fast"
     );
 
     private static final Set<String> VISION_MODELS = Set.of(

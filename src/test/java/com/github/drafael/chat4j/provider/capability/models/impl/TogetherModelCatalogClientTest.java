@@ -91,7 +91,8 @@ class TogetherModelCatalogClientTest {
             "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast", "elorian-labs/glimpse-1.0",
             "moonshotai/Kimi-K3.1-Pro", "Qwen/Qwen4-Max", "ricursive-ai/Ripple-65B-Preview",
             "tencent/Hy4", "thinkingmachines/Inkling-2-Small",
-            "stepfun-ai/Step-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot"
+            "stepfun-ai/Step-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1214", "deepseek-ai/DeepSeek-V4.1-Flash-1214-fast"
     })
     @DisplayName("New published Together chat models survive the exact serverless intersection")
     void fetchModels_currentPublishedModel_isNotHidden(String model) {
