@@ -126,6 +126,8 @@ jobs:
     name: Build native package (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     needs: metadata
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -178,6 +180,11 @@ jobs:
 
       - name: Build native package
         run: mvn -B -ntp -DskipTests "-P${{ matrix.profiles }}" verify
+
+      - name: Check System WebView and JCEF
+        uses: ./.github/actions/native-webview-smoke
+        with:
+          allow-macos-jcef-exit-timeout: 'true'
 
       - name: Upload native package
         uses: actions/upload-artifact@v7

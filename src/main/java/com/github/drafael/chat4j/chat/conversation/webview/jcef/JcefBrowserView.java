@@ -1275,6 +1275,11 @@ public final class JcefBrowserView {
         Container parent = uiComponent.getParent();
         if (parent != null) {
             parent.remove(uiComponent);
+            if (SystemInfo.isMacOS) {
+                // JCEF queues setVisibility: on AppKit during removal. Flush it before close(true)
+                // destroys the native view that the queued selector still references.
+                Toolkit.getDefaultToolkit().sync();
+            }
             parent.revalidate();
             parent.repaint();
         }
