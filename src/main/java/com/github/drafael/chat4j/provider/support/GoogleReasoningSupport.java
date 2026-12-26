@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * GenerateContent and OpenAI-compatibility thinking controls; Gemini 4 profiles checked 2026-11-27.
+ * GenerateContent and OpenAI-compatibility thinking controls; Gemini Helium profile checked 2026-12-25.
  * @see <a href="https://ai.google.dev/gemini-api/docs/generate-content/thinking">Native thinking controls</a>
  * @see <a href="https://ai.google.dev/gemini-api/docs/openai">OpenAI compatibility mappings</a>
  */
@@ -26,6 +26,9 @@ public final class GoogleReasoningSupport {
             case "gemini-2.5-flash", "gemini-2.5-flash-lite" -> ReasoningOptions.of(List.of(
                     ReasoningLevel.OFF, ReasoningLevel.LOW, ReasoningLevel.MEDIUM, ReasoningLevel.HIGH),
                     model.equals("gemini-2.5-flash-lite") ? ReasoningLevel.OFF : ReasoningLevel.MEDIUM);
+            case "gemini-helium" -> ReasoningOptions.of(List.of(
+                    ReasoningLevel.MINIMAL, ReasoningLevel.LOW, ReasoningLevel.MEDIUM, ReasoningLevel.HIGH,
+                    ReasoningLevel.EXTRA_HIGH), ReasoningLevel.HIGH);
             case "gemini-4-hydrogen", "gemini-4-neon" -> ReasoningOptions.of(List.of(
                     ReasoningLevel.LOW, ReasoningLevel.MEDIUM, ReasoningLevel.HIGH, ReasoningLevel.EXTRA_HIGH), ReasoningLevel.HIGH);
             case "gemini-4-argon", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.7-flash",

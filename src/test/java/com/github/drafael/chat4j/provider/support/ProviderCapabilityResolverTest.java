@@ -57,6 +57,8 @@ class ProviderCapabilityResolverTest {
             "Google AI, gemini-4-carbon, LOW MEDIUM HIGH, MEDIUM",
             "Google AI, gemini-4-hydrogen, LOW MEDIUM HIGH EXTRA_HIGH, HIGH",
             "Google AI, models/gemini-4-neon, LOW MEDIUM HIGH EXTRA_HIGH, HIGH",
+            "Google AI, gemini-helium, MINIMAL LOW MEDIUM HIGH EXTRA_HIGH, HIGH",
+            "Google AI, models/gemini-helium, MINIMAL LOW MEDIUM HIGH EXTRA_HIGH, HIGH",
             "Google AI, gemini-3.1-pro-preview, LOW MEDIUM HIGH, HIGH",
             "Google AI, gemini-3.5-flash-lite, MINIMAL LOW MEDIUM HIGH, MINIMAL",
             "Google AI, gemini-3.1-flash-image, MINIMAL HIGH, MINIMAL",
