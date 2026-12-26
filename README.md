@@ -57,6 +57,22 @@ mvn clean package
 - [Release artifact and SHA-256 verification](docs/release-artifact-verification.md)
 - [Dependency and security audits](docs/dependency-and-security-audits.md)
 
+### Native WebView smoke tests
+
+CI and release package builds require System WebView and JCEF to pass on Linux, macOS, and Windows. On macOS, a release build warns instead of failing if JCEF passes the transcript checks but times out on exit and the runner cleans up its processes. Other failures still block the release. To rerun the strict checks, run the **Native WebView Smoke** workflow. Release tags must include the smoke tests and their GitHub Action.
+
+The smoke test saves the requested engine in a temporary profile and fails if Chat4J selects a fallback. On Linux it explicitly selects System WebView for that run; it does not change the default engine.
+
+To run locally, use JDK 21 with `jpackage`, Python 3, and a graphical session. On Windows, use `python` if that is your Python 3 command, and install the WebView2 Runtime for System WebView. JCEF downloads its native bundle on first use. On Linux, install `binutils` for `jpackage` and GTK and WebKitGTK for System WebView. Use `xvfb-run -a` before each Python command if no graphical session is available.
+
+```bash
+mvn -B -ntp -DskipTests clean verify
+python3 scripts/run-native-webview-smoke.py system
+python3 scripts/run-native-webview-smoke.py jcef
+```
+
+The launcher checks a synthetic transcript in a disposable app image. It does not test the OS installer or use your saved chats.
+
 ## License
 
 [Apache License 2.0](LICENSE)
