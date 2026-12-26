@@ -73,6 +73,8 @@ python3 scripts/run-native-webview-smoke.py jcef
 
 The launcher checks a synthetic transcript in a disposable app image. It does not test the OS installer or use your saved chats.
 
+The JCEF test waits for each browser to close before reopening the transcript or exiting. On Linux and Windows, it also waits for `CefApp` to terminate. On macOS, it checks process exit and helper cleanup instead: JCEF Maven 152.0.6 predates the [native AppKit shutdown fix](https://github.com/chromiumembedded/java-cef/commit/5ce2d29bb3f74c9f0f0f81fad336b2a0b88213a4).
+
 ## License
 
 [Apache License 2.0](LICENSE)

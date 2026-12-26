@@ -1,6 +1,7 @@
 package com.github.drafael.chat4j.verification;
 
 import ca.weblite.webview.swing.WebViewComponent;
+import com.formdev.flatlaf.util.SystemInfo;
 import com.github.drafael.chat4j.chat.conversation.ConversationActionListener;
 import com.github.drafael.chat4j.chat.conversation.ConversationEntry;
 import com.github.drafael.chat4j.chat.conversation.webview.jcef.JcefBrowserView;
@@ -12,6 +13,8 @@ import com.github.drafael.chat4j.chat.webview.WebViewRuntimeStatusResolver;
 import com.github.drafael.chat4j.chat.webview.WebViewSettings;
 import com.github.drafael.chat4j.persistence.settings.SettingsRepository;
 import com.github.drafael.chat4j.provider.api.Role;
+import org.cef.CefApp;
+import org.cef.CefClient;
 import org.cef.browser.CefBrowser;
 
 import javax.swing.JComponent;
@@ -19,6 +22,7 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 import java.awt.GraphicsEnvironment;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -33,22 +37,30 @@ import java.util.function.Consumer;
 /** Standalone native smoke check. Run from the app image created by scripts/run-native-webview-smoke.py. */
 public final class NativeWebViewSmoke {
     private static final Duration TRANSCRIPT_TIMEOUT = Duration.ofSeconds(40);
+    private static final Duration TEARDOWN_TIMEOUT = Duration.ofSeconds(20);
 
     private NativeWebViewSmoke() {
     }
 
     public static void main(String[] args) {
         try {
-            run(args);
-            // JCEF Maven installs a JVM shutdown hook for the process-wide CEF runtime.
-            System.exit(0);
+            WebViewEngine engine = run(args);
+            if (engine == WebViewEngine.JCEF && SystemInfo.isMacOS) {
+                // JCEF 17e805a destroys TempWindowMac on the EDT instead of AppKit (SIGTRAP).
+                // Exit from the EDT after both clients close so the Maven hook cannot race
+                // its queued native shutdown. This checks process exit, not CefApp termination.
+                System.out.println("Exiting on the EDT without awaiting macOS CefApp termination");
+                SwingUtilities.invokeLater(() -> System.exit(0));
+            } else {
+                System.exit(0);
+            }
         } catch (Throwable t) {
             t.printStackTrace(System.err);
             System.exit(1);
         }
     }
 
-    private static void run(String[] args) throws Exception {
+    private static WebViewEngine run(String[] args) throws Exception {
         check(!GraphicsEnvironment.isHeadless(), "Native browser smoke test requires a graphical session");
         WebViewEngine engine = switch (args[0]) {
             case "system" -> WebViewEngine.SYSTEM;
@@ -67,8 +79,18 @@ public final class NativeWebViewSmoke {
                 + (engine == WebViewEngine.SYSTEM ? status.swingWebViewMode() : status.jcefMode()) + ")");
         runWindow(engine, true);
         runWindow(engine, false);
+        if (engine == WebViewEngine.JCEF && !SystemInfo.isMacOS) {
+            // The Maven shutdown hook only requests disposal. Keep the EDT pumping until CEF exits.
+            System.out.println("Shutting down JCEF");
+            onEdt(() -> {
+                CefApp.getInstance().dispose();
+                return null;
+            });
+            awaitTeardown("JCEF termination", () -> CefApp.getState() == CefApp.CefAppState.TERMINATED);
+        }
         Files.createFile(workspace.resolve("checks-complete"));
         System.out.println("PASS " + engine.displayName() + ": initial render, in-place update, Copy callback, disposal and reopen");
+        return engine;
     }
 
     private static void runWindow(WebViewEngine engine, boolean checkUpdate) throws Exception {
@@ -80,20 +102,35 @@ public final class NativeWebViewSmoke {
                 renderAndCopy(window.view(), actions, "updated", 8, true);
             }
         } finally {
-            onEdt(() -> {
+            CefClient client = onEdt(() -> {
                 try {
-                    window.view().dispose().run();
+                    return window.view().dispose().call();
                 } finally {
                     window.frame().dispose();
+                    check(!window.frame().isDisplayable(), "Smoke-test window is still displayable after disposal");
                 }
-                check(!window.frame().isDisplayable(), "Smoke-test window is still displayable after disposal");
-                return null;
             });
+            if (client != null) {
+                // CefClient removes the browser under its lock in onBeforeClose. An EDT flush alone
+                // can return before that callback and race CefApp.dispose() against client cleanup.
+                Method browsers = CefClient.class.getDeclaredMethod("getAllBrowser");
+                browsers.setAccessible(true);
+                awaitTeardown("JCEF browser close", () -> ((Object[]) browsers.invoke(client)).length == 0);
+            }
             onEdt(() -> null);
         }
     }
 
-    private static Window open(WebViewEngine engine, Actions actions) throws ReflectiveOperationException {
+    private static void awaitTeardown(String phase, Callable<Boolean> complete) throws Exception {
+        long deadline = System.nanoTime() + TEARDOWN_TIMEOUT.toNanos();
+        while (!onEdt(complete)) {
+            check(System.nanoTime() < deadline, "Timed out waiting for " + phase);
+            TimeUnit.MILLISECONDS.sleep(25);
+        }
+        System.out.println("Completed " + phase);
+    }
+
+    private static Window open(WebViewEngine engine, Actions actions) throws Exception {
         var frame = new JFrame("Chat4J native WebView smoke — " + engine.displayName());
         View view = engine == WebViewEngine.SYSTEM ? systemView(actions) : jcefView(actions);
         try {
@@ -103,7 +140,7 @@ public final class NativeWebViewSmoke {
             return new Window(frame, view);
         } catch (RuntimeException | Error e) {
             try {
-                view.dispose().run();
+                view.dispose().call();
             } finally {
                 frame.dispose();
             }
@@ -116,7 +153,10 @@ public final class NativeWebViewSmoke {
         subject.setActionListener(actions);
         var browser = (WebViewComponent) subject.component();
         return new View(browser, entry -> subject.setTranscript(List.of(entry), RenderMode.PREVIEW, false, false, false),
-                browser::eval, subject::dispose, "location.protocol === 'file:'");
+                browser::eval, () -> {
+                    subject.dispose();
+                    return null;
+                }, "location.protocol === 'file:'");
     }
 
     private static View jcefView(Actions actions) throws ReflectiveOperationException {
@@ -128,7 +168,14 @@ public final class NativeWebViewSmoke {
         return new View(subject.component(),
                 entry -> subject.setTranscript(List.of(entry), RenderMode.PREVIEW, false, false, false),
                 script -> runJcefScript(subject, browserField, script),
-                subject::dispose,
+                () -> {
+                    try {
+                        CefBrowser browser = (CefBrowser) browserField.get(subject);
+                        return browser == null ? null : browser.getClient();
+                    } finally {
+                        subject.dispose();
+                    }
+                },
                 "location.hostname === 'chat4j.local' && typeof window.chat4jJcefQuery === 'function'"
         );
     }
@@ -201,7 +248,7 @@ public final class NativeWebViewSmoke {
     }
 
     private record View(JComponent component, Consumer<ConversationEntry> setTranscript, Consumer<String> execute,
-                        Runnable dispose, String documentCheck) {
+                        Callable<CefClient> dispose, String documentCheck) {
     }
 
     private static final class Actions implements ConversationActionListener {

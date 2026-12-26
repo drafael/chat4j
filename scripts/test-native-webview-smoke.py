@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test the macOS JCEF subprocess policy without launching a browser."""
+"""Test the POSIX JCEF subprocess policy without launching a browser."""
 
 import contextlib
 import importlib.util
@@ -20,7 +20,7 @@ SPEC.loader.exec_module(smoke)
 
 
 @unittest.skipUnless(os.name == 'posix', 'requires POSIX process groups')
-class MacJcefExitPolicyTest(unittest.TestCase):
+class PosixJcefExitPolicyTest(unittest.TestCase):
     MARK_COMPLETE = 'from pathlib import Path; Path("checks-complete").touch(); '
 
     def setUp(self):
@@ -33,7 +33,7 @@ class MacJcefExitPolicyTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def run_child(self, code, allow_exit_timeout):
-        smoke.run_macos_jcef([sys.executable, '-c', code], self.workspace, os.environ, allow_exit_timeout)
+        smoke.run_posix_jcef([sys.executable, '-c', code], self.workspace, os.environ, allow_exit_timeout)
 
     def test_completed_checks_and_clean_exit_succeed_without_warning(self):
         with contextlib.redirect_stdout(io.StringIO()) as output:
@@ -67,13 +67,37 @@ class MacJcefExitPolicyTest(unittest.TestCase):
             self.run_child(self.MARK_COMPLETE + 'raise SystemExit(7)', True)
         self.assertEqual(error.exception.returncode, 7)
 
+    def test_cleanup_needs_no_permission_to_probe_the_group_after_kill(self):
+        process = Mock(pid=431)
+        listing = ' 431 Z defunct\n 432 S unrelated\n'
+        with (patch.object(smoke.os, 'killpg') as killpg,
+              patch.object(smoke.subprocess, 'check_output', return_value=listing)):
+            self.assertTrue(smoke.stop_jcef(process, self.workspace))
+        killpg.assert_called_once_with(431, signal.SIGKILL)
+
+    def test_cleanup_rejects_live_group_members_and_detached_helpers(self):
+        for listing in ('431 S helper', f'432 S {self.workspace}/helper'):
+            with (self.subTest(listing=listing),
+                  patch.object(smoke.subprocess, 'check_output', return_value=listing),
+                  patch.object(smoke, 'CLEANUP_TIMEOUT_SECONDS', 0)):
+                self.assertFalse(smoke.helpers_exited(431, self.workspace))
+
+    def test_clean_launcher_exit_does_not_excuse_a_leaked_helper(self):
+        code = ('import subprocess, sys; '
+                'subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]); '
+                + self.MARK_COMPLETE)
+        with (patch.object(smoke, 'CLEANUP_TIMEOUT_SECONDS', 1),
+              self.assertRaisesRegex(RuntimeError, 'left live helpers')):
+            self.run_child(code, False)
+
     def test_release_rejects_signals_it_did_not_send(self):
         for signum in (signal.SIGKILL, signal.SIGTRAP):
             process = Mock(returncode=-signum)
             process.poll.return_value = process.returncode
             with (self.subTest(signal=signum),
                   patch.object(smoke.subprocess, 'Popen', return_value=process),
-                  patch.object(smoke, 'wait_for_macos_jcef', return_value=True),
+                  patch.object(smoke, 'wait_for_jcef', return_value=True),
+                  patch.object(smoke, 'helpers_exited', return_value=True),
                   self.assertRaises(subprocess.CalledProcessError)):
                 self.run_child('pass', True)
 
@@ -81,8 +105,8 @@ class MacJcefExitPolicyTest(unittest.TestCase):
         process = Mock()
         process.poll.return_value = None
         with (patch.object(smoke.subprocess, 'Popen', return_value=process),
-              patch.object(smoke, 'wait_for_macos_jcef', return_value=True),
-              patch.object(smoke, 'stop_macos_jcef', side_effect=RuntimeError('cleanup failed')),
+              patch.object(smoke, 'wait_for_jcef', return_value=True),
+              patch.object(smoke, 'stop_jcef', side_effect=RuntimeError('cleanup failed')),
               self.assertRaisesRegex(RuntimeError, 'cleanup failed')):
             self.run_child('pass', True)
 

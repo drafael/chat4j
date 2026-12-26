@@ -69,7 +69,7 @@ def package_launcher(target, workspace):
     return launcher, home, tmp
 
 
-def wait_for_macos_jcef(process, marker):
+def wait_for_jcef(process, marker):
     deadline = time.monotonic() + SMOKE_TIMEOUT_SECONDS
     while process.poll() is None:
         if time.monotonic() >= deadline:
@@ -84,7 +84,7 @@ def wait_for_macos_jcef(process, marker):
     return False
 
 
-def stop_macos_jcef(process, workspace):
+def stop_jcef(process, workspace):
     killed_by_runner = False
     try:
         os.killpg(process.pid, signal.SIGKILL)
@@ -92,30 +92,43 @@ def stop_macos_jcef(process, workspace):
     except ProcessLookupError:
         pass
     process.wait(timeout=CLEANUP_TIMEOUT_SECONDS)
+    if not helpers_exited(process.pid, workspace):
+        raise RuntimeError('Could not clean up the JCEF smoke-test processes')
+    return killed_by_runner
+
+
+def helpers_exited(group, workspace):
+    # macOS can deny killpg(group, 0) after SIGKILL. Inspect both live group members
+    # and helpers that started a new session with this disposable profile.
     deadline = time.monotonic() + CLEANUP_TIMEOUT_SECONDS
     while True:
-        try:
-            os.killpg(process.pid, 0)
-        except ProcessLookupError:
-            # Also check for live helpers that may have left the launcher's process group.
-            listing = subprocess.check_output(['ps', '-axww', '-o', 'stat=', '-o', 'command='], text=True,
-                                              timeout=CLEANUP_TIMEOUT_SECONDS)
-            if not any(str(workspace) in line and not line.lstrip().startswith('Z') for line in listing.splitlines()):
-                return killed_by_runner
+        listing = subprocess.check_output(['ps', '-axww', '-o', 'pgid=', '-o', 'stat=', '-o', 'command='],
+                                          text=True, errors='replace', timeout=CLEANUP_TIMEOUT_SECONDS)
+        if not listing.strip():
+            raise RuntimeError('Cannot verify JCEF process cleanup: empty process list')
+        for line in listing.splitlines():
+            pgid, state, *_ = line.split(None, 2)
+            if not state.startswith('Z') and (pgid == str(group) or str(workspace) in line):
+                break
+        else:
+            return True
         if time.monotonic() >= deadline:
-            raise RuntimeError('Could not clean up the macOS JCEF smoke-test processes')
+            return False
         time.sleep(0.1)
 
 
-def run_macos_jcef(command, workspace, env, allow_exit_timeout):
+def run_posix_jcef(command, workspace, env, allow_exit_timeout):
     marker = workspace / 'checks-complete'
     process = subprocess.Popen(command, cwd=workspace, env=env, start_new_session=True)
     killed_by_runner = False
     try:
-        exit_timed_out = wait_for_macos_jcef(process, marker)
+        exit_timed_out = wait_for_jcef(process, marker)
     finally:
         if process.poll() is None:
-            killed_by_runner = stop_macos_jcef(process, workspace)
+            killed_by_runner = stop_jcef(process, workspace)
+        elif not helpers_exited(process.pid, workspace):
+            stop_jcef(process, workspace)
+            raise RuntimeError('JCEF left live helpers after launcher exit')
 
     if exit_timed_out and killed_by_runner and process.returncode == -signal.SIGKILL:
         if not allow_exit_timeout:
@@ -126,7 +139,7 @@ def run_macos_jcef(command, workspace, env, allow_exit_timeout):
     elif process.returncode:
         raise subprocess.CalledProcessError(process.returncode, command)
     elif not marker.is_file():
-        raise RuntimeError('macOS JCEF exited without completing the native transcript checks')
+        raise RuntimeError('JCEF exited without completing the native transcript checks')
 
 
 def main():
@@ -143,8 +156,8 @@ def main():
         env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home), TMPDIR=str(tmp),
                    WEBVIEW2_USER_DATA_FOLDER=str(workspace / 'webview2'))
         command = [str(launcher), args.engine, str(workspace)]
-        if macos_jcef:
-            run_macos_jcef(command, workspace, env, args.allow_macos_jcef_exit_timeout)
+        if args.engine == 'jcef' and os.name == 'posix':
+            run_posix_jcef(command, workspace, env, args.allow_macos_jcef_exit_timeout)
         else:
             subprocess.run(command, cwd=workspace, env=env, check=True, timeout=SMOKE_TIMEOUT_SECONDS)
 
