@@ -61,9 +61,14 @@ jobs:
           cmp -s scripts/chat4j-doctor.sh src/main/resources/tools/chat4j-doctor.sh
           bash scripts/test-chat4j-doctor.sh
 
-      - name: Test the POSIX native smoke exit policy
-        if: runner.os != 'Windows'
-        run: python3 -B scripts/test-native-webview-smoke.py
+      - name: Test native smoke cleanup
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B scripts/test-native-webview-smoke.py
+          else
+            python3 -B scripts/test-native-webview-smoke.py
+          fi
 
       - name: Build shaded jar
         run: mvn -B -ntp -DskipTests package

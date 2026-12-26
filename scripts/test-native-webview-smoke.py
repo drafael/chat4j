@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test the POSIX JCEF subprocess policy without launching a browser."""
+"""Test native smoke process and workspace cleanup without launching a browser."""
 
 import contextlib
 import importlib.util
@@ -17,6 +17,32 @@ from unittest.mock import Mock, patch
 SPEC = importlib.util.spec_from_file_location('native_smoke', Path(__file__).with_name('run-native-webview-smoke.py'))
 smoke = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(smoke)
+
+
+class WorkspaceCleanupTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'nt', 'requires Windows file sharing semantics')
+    def test_cleanup_retries_until_webview_releases_its_profile(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        profile = Path(directory.name) / 'profile.log'
+        with profile.open('w') as handle, patch.object(smoke.time, 'sleep', side_effect=lambda _: handle.close()):
+            smoke.cleanup_workspace(directory)
+        self.assertFalse(Path(directory.name).exists())
+
+    def test_cleanup_rejects_persistent_sharing_violation(self):
+        error = PermissionError()
+        error.winerror = 32
+        directory = Mock()
+        directory.cleanup.side_effect = error
+        with patch.object(smoke, 'CLEANUP_TIMEOUT_SECONDS', 0), self.assertRaises(PermissionError):
+            smoke.cleanup_workspace(directory)
+
+    def test_cleanup_does_not_retry_other_permission_errors(self):
+        directory = Mock()
+        directory.cleanup.side_effect = PermissionError()
+        with self.assertRaises(PermissionError):
+            smoke.cleanup_workspace(directory)
+        directory.cleanup.assert_called_once()
 
 
 @unittest.skipUnless(os.name == 'posix', 'requires POSIX process groups')

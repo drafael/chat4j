@@ -142,6 +142,19 @@ def run_posix_jcef(command, workspace, env, allow_exit_timeout):
         raise RuntimeError('JCEF exited without completing the native transcript checks')
 
 
+def cleanup_workspace(directory):
+    # WebView2 can keep profile files open briefly after the launcher exits.
+    deadline = time.monotonic() + CLEANUP_TIMEOUT_SECONDS
+    while True:
+        try:
+            directory.cleanup()
+            return
+        except PermissionError as error:
+            if getattr(error, 'winerror', None) != 32 or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('engine', choices=('system', 'jcef'))
@@ -150,8 +163,9 @@ def main():
     macos_jcef = sys.platform == 'darwin' and args.engine == 'jcef'
     if args.allow_macos_jcef_exit_timeout and not macos_jcef:
         parser.error('--allow-macos-jcef-exit-timeout is only valid for JCEF on macOS')
-    with tempfile.TemporaryDirectory(prefix='chat4j-native-') as directory:
-        workspace = Path(directory).resolve()
+    directory = tempfile.TemporaryDirectory(prefix='chat4j-native-')
+    try:
+        workspace = Path(directory.name).resolve()
         launcher, home, tmp = package_launcher(Path('target'), workspace)
         env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home), TMPDIR=str(tmp),
                    WEBVIEW2_USER_DATA_FOLDER=str(workspace / 'webview2'))
@@ -160,6 +174,8 @@ def main():
             run_posix_jcef(command, workspace, env, args.allow_macos_jcef_exit_timeout)
         else:
             subprocess.run(command, cwd=workspace, env=env, check=True, timeout=SMOKE_TIMEOUT_SECONDS)
+    finally:
+        cleanup_workspace(directory)
 
 
 if __name__ == '__main__':
