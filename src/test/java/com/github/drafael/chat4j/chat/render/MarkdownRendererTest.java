@@ -517,6 +517,77 @@ class MarkdownRendererTest {
                 .contains("href=\"https://example.com/two\">https://example.com/two</a>");
     }
 
+    @Test
+    @DisplayName("Numbered citations link in prose without changing array indexes in inline code")
+    void toHtml_whenCitationAlsoAppearsInInlineCode_linksOnlyProse() {
+        String body = renderBody("""
+                See [1] for `items[1]` and `values[1]`. Keep [1](https://example.com/other).
+
+                [1] https://example.com/source
+                """);
+
+        var paragraph = Jsoup.parseBodyFragment(body).selectFirst("p");
+        assertThat(paragraph.select("code").eachText()).containsExactly("items[1]", "values[1]");
+        assertThat(paragraph.select("a").eachAttr("href"))
+                .containsExactly("https://example.com/source", "https://example.com/other");
+    }
+
+    @Test
+    @DisplayName("A shorter backtick run inside inline code does not expose citation markers")
+    void toHtml_whenCodeUsesMultipleBackticks_linksCitationsAfterTheClosingRun() {
+        String body = renderBody("""
+                ``use `items[1]` here`` as shown in [1].
+
+                [1] https://example.com/source
+                """);
+
+        var paragraph = Jsoup.parseBodyFragment(body).selectFirst("p");
+        assertThat(paragraph.select("code").eachText()).containsExactly("use `items[1]` here");
+        assertThat(paragraph.select("a").eachAttr("href")).containsExactly("https://example.com/source");
+    }
+
+    @Test
+    @DisplayName("Triple backticks around inline code do not hide citations or open a fenced block")
+    void toHtml_whenInlineCodeStartsWithThreeBackticks_distinguishesItFromAFence() {
+        String body = renderBody("""
+                ```items[1]``` as shown in [1].
+
+                ```java
+                values[1]
+                ```
+
+                [1] https://example.com/source
+                """);
+
+        var document = Jsoup.parseBodyFragment(body);
+        var paragraph = document.selectFirst("p");
+        assertThat(paragraph.select("code").eachText()).containsExactly("items[1]");
+        assertThat(paragraph.select("a").eachAttr("href")).containsExactly("https://example.com/source");
+        assertThat(document.select("pre").eachText()).containsExactly("values[1]");
+    }
+
+    @Test
+    @DisplayName("Short fences and backticks with trailing text do not end citation protection")
+    void toHtml_whenFencedCodeContainsBacktickRuns_keepsSourceDefinitionsAndCitationsLiteral() {
+        String body = renderBody("""
+                [1] https://example.com/source
+
+                ````text
+                ```
+                inside[1]
+                ```` trailing
+                [2] https://example.com/code
+                ````
+
+                After [1] and [2].
+                """);
+
+        var document = Jsoup.parseBodyFragment(body);
+        assertThat(document.select("pre").text()).contains("inside[1]", "[2] https://example.com/code");
+        assertThat(document.select("p").last().select("a").eachAttr("href"))
+                .containsExactly("https://example.com/source");
+    }
+
     private static String renderBody(String markdown) {
         String html = MarkdownRenderer.toHtml(markdown, false);
         int bodyStart = html.indexOf("<body>");

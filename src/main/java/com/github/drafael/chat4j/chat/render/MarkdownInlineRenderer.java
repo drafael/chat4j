@@ -64,27 +64,29 @@ final class MarkdownInlineRenderer {
         List<String> codeSegments = new ArrayList<>();
         StringBuilder withTokens = new StringBuilder(text.length());
         int cursor = 0;
-        while (cursor < text.length()) {
-            int openingStart = text.indexOf('`', cursor);
-            if (openingStart < 0) {
-                withTokens.append(text, cursor, text.length());
-                break;
-            }
-            withTokens.append(text, cursor, openingStart);
-            int openingEnd = endOfBacktickRun(text, openingStart);
-            int delimiterLength = openingEnd - openingStart;
-            int closingStart = matchingBacktickRun(text, openingEnd, delimiterLength);
-            if (closingStart < 0) {
-                withTokens.append(text, openingStart, openingEnd);
-                cursor = openingEnd;
-                continue;
-            }
-            codeSegments.add(text.substring(openingEnd, closingStart));
+        InlineCodeSpan span;
+        while ((span = nextInlineCodeSpan(text, cursor)) != null) {
+            withTokens.append(text, cursor, span.start());
+            codeSegments.add(text.substring(span.contentStart(), span.contentEnd()));
             withTokens.append(inlineCodeToken(codeSegments.size() - 1));
-            cursor = closingStart + delimiterLength;
+            cursor = span.end();
         }
-
+        withTokens.append(text, cursor, text.length());
         return new CodeExtraction(withTokens.toString(), List.copyOf(codeSegments));
+    }
+
+    static InlineCodeSpan nextInlineCodeSpan(String text, int from) {
+        int start = text.indexOf('`', from);
+        while (start >= 0) {
+            int openingEnd = endOfBacktickRun(text, start);
+            int delimiterLength = openingEnd - start;
+            int closingStart = matchingBacktickRun(text, openingEnd, delimiterLength);
+            if (closingStart >= 0) {
+                return new InlineCodeSpan(start, openingEnd, closingStart, closingStart + delimiterLength);
+            }
+            start = text.indexOf('`', openingEnd);
+        }
+        return null;
     }
 
     private static int matchingBacktickRun(String text, int start, int delimiterLength) {
@@ -337,6 +339,9 @@ final class MarkdownInlineRenderer {
                         palette.codeText(),
                         math
                 );
+    }
+
+    record InlineCodeSpan(int start, int contentStart, int contentEnd, int end) {
     }
 
     private record CodeExtraction(String text, List<String> codeSegments) {
