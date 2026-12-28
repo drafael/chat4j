@@ -1,14 +1,17 @@
 package com.github.drafael.chat4j.chat.render;
 
+import com.github.drafael.chat4j.chat.render.MarkdownInlineRenderer.InlineCodeSpan;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class SourceReferenceLinkifier {
 
+    private static final Pattern CODE_FENCE_PATTERN = Pattern.compile(" {0,3}(`{3,})([^`]*)");
     private static final Pattern SOURCE_LINE_PATTERN = Pattern.compile(
             "^(\\s*(?:[-*]\\s*)?)\\[(\\d+)](?::)?\\s+((?:https?)://\\S+)(.*)$"
     );
@@ -23,56 +26,39 @@ final class SourceReferenceLinkifier {
         }
 
         String[] lines = markdown.split("\\n", -1);
-        Map<String, String> sourcesByNumber = collectSources(lines);
+        Map<String, String> sourcesByNumber = new LinkedHashMap<>();
+        forEachProseLine(lines, i -> {
+            SourceLine source = parseSourceLine(lines[i]);
+            if (source != null) {
+                sourcesByNumber.putIfAbsent(source.number(), source.url());
+            }
+        });
         if (sourcesByNumber.isEmpty()) {
             return markdown;
         }
 
-        StringBuilder linked = new StringBuilder(markdown.length() + sourcesByNumber.size() * 16);
-        boolean inCodeBlock = false;
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            boolean codeFenceLine = line.trim().startsWith("```");
-            if (codeFenceLine) {
-                inCodeBlock = !inCodeBlock;
-                appendLine(linked, line, i, lines.length);
-                continue;
-            }
-
-            if (inCodeBlock) {
-                appendLine(linked, line, i, lines.length);
-                continue;
-            }
-
-            SourceLine sourceLine = parseSourceLine(line);
-            if (sourceLine != null && sourcesByNumber.containsKey(sourceLine.number())) {
-                appendLine(linked, renderSourceLine(sourceLine), i, lines.length);
-                continue;
-            }
-
-            appendLine(linked, linkCitationMarkers(line, sourcesByNumber), i, lines.length);
-        }
-        return linked.toString();
+        forEachProseLine(lines, i -> {
+            SourceLine source = parseSourceLine(lines[i]);
+            lines[i] = source == null ? linkCitationMarkers(lines[i], sourcesByNumber) : renderSourceLine(source);
+        });
+        return String.join("\n", lines);
     }
 
-    private static Map<String, String> collectSources(String[] lines) {
-        Map<String, String> sourcesByNumber = new LinkedHashMap<>();
-        boolean inCodeBlock = false;
-        for (String line : lines) {
-            if (line.trim().startsWith("```")) {
-                inCodeBlock = !inCodeBlock;
-                continue;
-            }
-            if (inCodeBlock) {
-                continue;
-            }
-
-            SourceLine sourceLine = parseSourceLine(line);
-            if (sourceLine != null) {
-                sourcesByNumber.putIfAbsent(sourceLine.number(), sourceLine.url());
+    private static void forEachProseLine(String[] lines, IntConsumer action) {
+        int fenceLength = 0;
+        for (int i = 0; i < lines.length; i++) {
+            Matcher fence = CODE_FENCE_PATTERN.matcher(lines[i]);
+            if (fence.matches()) {
+                int length = fence.end(1) - fence.start(1);
+                if (fenceLength == 0) {
+                    fenceLength = length;
+                } else if (length >= fenceLength && fence.group(2).isBlank()) {
+                    fenceLength = 0;
+                }
+            } else if (fenceLength == 0) {
+                action.accept(i);
             }
         }
-        return sourcesByNumber;
     }
 
     private static SourceLine parseSourceLine(String line) {
@@ -100,11 +86,18 @@ final class SourceReferenceLinkifier {
     private static String linkCitationMarkers(String line, Map<String, String> sourcesByNumber) {
         Matcher matcher = CITATION_MARKER_PATTERN.matcher(line);
         StringBuilder linked = new StringBuilder(line.length());
+        InlineCodeSpan code = MarkdownInlineRenderer.nextInlineCodeSpan(line, 0);
         while (matcher.find()) {
+            while (code != null && code.end() <= matcher.start()) {
+                code = MarkdownInlineRenderer.nextInlineCodeSpan(line, code.end());
+            }
+            if (code != null && matcher.start() >= code.start()) {
+                continue;
+            }
+
             String sourceNumber = matcher.group(1);
             String sourceUrl = sourcesByNumber.get(sourceNumber);
             if (sourceUrl == null) {
-                matcher.appendReplacement(linked, Matcher.quoteReplacement(matcher.group()));
                 continue;
             }
 
@@ -113,13 +106,6 @@ final class SourceReferenceLinkifier {
         }
         matcher.appendTail(linked);
         return linked.toString();
-    }
-
-    private static void appendLine(StringBuilder linked, String line, int index, int lineCount) {
-        linked.append(line);
-        if (index < lineCount - 1) {
-            linked.append('\n');
-        }
     }
 
     private static String trimTrailingUrlPunctuation(String url) {
