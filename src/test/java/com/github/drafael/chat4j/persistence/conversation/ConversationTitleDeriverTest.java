@@ -56,4 +56,26 @@ class ConversationTitleDeriverTest {
 
         assertThat(title).isEqualTo("01234567890123456789012345678901234567890123456789...");
     }
+
+    @Test
+    @DisplayName("Derive keeps titles with exactly 50 code points unchanged")
+    void derive_whenTitleHasExactlyFiftyCodePoints_returnsTitleUnchanged() {
+        String exactTitle = "a".repeat(49) + "😀";
+        var message = new Message(Role.USER, exactTitle, Instant.now());
+
+        String title = subject.derive(message);
+
+        assertThat(title).isEqualTo(exactTitle);
+    }
+
+    @Test
+    @DisplayName("Derive keeps the full supplementary character at the truncation boundary")
+    void derive_whenFiftiethCodePointIsSupplementary_truncatesAfterIt() {
+        String expectedPrefix = "a".repeat(49) + "😀";
+        var message = new Message(Role.USER, expectedPrefix + "b", Instant.now());
+
+        String title = subject.derive(message);
+
+        assertThat(title).isEqualTo(expectedPrefix + "...");
+    }
 }
