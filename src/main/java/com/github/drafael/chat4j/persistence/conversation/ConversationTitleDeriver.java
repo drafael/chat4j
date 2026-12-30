@@ -27,8 +27,8 @@ public class ConversationTitleDeriver {
             return FALLBACK_TITLE;
         }
 
-        return titleCandidate.length() > MAX_TITLE_LENGTH
-                ? "%s...".formatted(titleCandidate.substring(0, MAX_TITLE_LENGTH))
+        return titleCandidate.codePointCount(0, titleCandidate.length()) > MAX_TITLE_LENGTH
+                ? "%s...".formatted(titleCandidate.substring(0, titleCandidate.offsetByCodePoints(0, MAX_TITLE_LENGTH)))
                 : titleCandidate;
     }
 }
