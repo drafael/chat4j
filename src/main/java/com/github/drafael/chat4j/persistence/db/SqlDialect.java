@@ -15,5 +15,8 @@ public interface SqlDialect {
 
     UUID readUuid(ResultSet resultSet, String columnLabel) throws SQLException;
 
-    String substringExpression(String expression, int start, int length);
+    // Map a zero-based boundary in LOWER(text) back to the original text.
+    default String originalOffsetExpression(String text, String offset, boolean end) {
+        return offset;
+    }
 }

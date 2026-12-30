@@ -541,11 +541,11 @@ public class ChatSearchPopup extends JDialog {
         textPanel.add(titleLabel);
 
         if (snippet != null) {
-            String cleanSnippet = snippet.replace("\n", " ").trim();
-            if (cleanSnippet.length() > 80) {
-                cleanSnippet = "%s...".formatted(cleanSnippet.substring(0, 80));
-            }
-            JLabel snippetLabel = new JLabel(cleanSnippet);
+            JLabel snippetLabel = new JLabel();
+            snippetLabel.putClientProperty("html.disable", true);
+            snippetLabel.setText(snippet);
+            snippetLabel.setToolTipText("<html>" + snippet.replace("&", "&amp;")
+                    .replace("<", "&lt;").replace(">", "&gt;") + "</html>");
             Fonts.apply(snippetLabel, Font.PLAIN, Fonts.SIZE_SMALL);
             snippetLabel.setForeground(UIManager.getColor("Label.disabledForeground"));
             snippetLabel.setAlignmentX(Component.LEFT_ALIGNMENT);

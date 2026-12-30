@@ -2,6 +2,7 @@ package com.github.drafael.chat4j.persistence.conversation;
 
 import com.github.drafael.chat4j.persistence.db.H2SqlDialect;
 import com.github.drafael.chat4j.persistence.db.SqlDialect;
+import com.github.drafael.chat4j.persistence.db.StorageBackend;
 import com.github.drafael.chat4j.provider.api.Message;
 import com.github.drafael.chat4j.provider.api.ReasoningLevel;
 import java.io.IOException;
@@ -14,7 +15,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 
 import static java.util.Collections.emptyList;
@@ -31,6 +32,10 @@ import static java.util.stream.Collectors.toCollection;
 public class ConversationRepository {
 
     private static final int DELETE_BATCH_SIZE = 400;
+    private static final int SNIPPET_LENGTH = 80;
+    // Allow for two UTF-16 units per code point and keep cut pairs outside the displayed text.
+    private static final int SNIPPET_RADIUS = 2 * SNIPPET_LENGTH + 1;
+    private static final Pattern LINE_BREAKS_AND_TABS = Pattern.compile("(?:\\R|\\t)+");
 
     private final DataSource dataSource;
     private final SqlDialect sqlDialect;
@@ -439,32 +444,72 @@ public class ConversationRepository {
     }
 
     public List<SearchResult> search(String query) throws SQLException {
-        List<SearchResult> results = new ArrayList<>();
-        String like = "%%%s%%".formatted(query.toLowerCase());
+        String sql = """
+                WITH hits AS (
+                    SELECT c.id, c.title, c.provider, c.model, c.updated_at, m.content,
+                           INSTR(LOWER(m.content), q.term) - 1 AS match_start, LENGTH(q.term) AS match_length
+                    FROM (SELECT LOWER(?) AS term) q CROSS JOIN conversations c
+                    LEFT JOIN messages m ON m.id = (
+                        SELECT x.id FROM messages x
+                        WHERE x.conversation_id = c.id AND INSTR(LOWER(x.content), q.term) > 0
+                        LIMIT 1
+                    )
+                    WHERE m.id IS NOT NULL OR INSTR(LOWER(c.title), q.term) > 0
+                    ORDER BY c.updated_at DESC LIMIT 20
+                ), positions AS (
+                    SELECT hits.*, %s AS first_unit, %s AS last_unit FROM hits
+                )
+                SELECT id, title, provider, model, first_unit, last_unit, LENGTH(content) AS full_length,
+                       SUBSTRING(content, CASE WHEN first_unit > %d THEN first_unit - %d + 1 ELSE 1 END, %d) AS preview
+                FROM positions ORDER BY updated_at DESC
+                """.formatted(
+                sqlDialect.originalOffsetExpression("content", "match_start", false),
+                sqlDialect.originalOffsetExpression("content", "match_start + match_length", true),
+                SNIPPET_RADIUS, SNIPPET_RADIUS, 2 * SNIPPET_RADIUS
+        );
         try (Connection connection = dataSource.getConnection();
-             PreparedStatement ps = connection.prepareStatement(
-                     """
-                     SELECT c.id, c.title, c.provider, c.model, c.updated_at, NULL AS snippet
-                     FROM conversations c WHERE LOWER(c.title) LIKE ?
-                     UNION ALL
-                     SELECT c.id, c.title, c.provider, c.model, c.updated_at, %s AS snippet
-                     FROM messages m JOIN conversations c ON c.id = m.conversation_id
-                     WHERE LOWER(m.content) LIKE ? ORDER BY updated_at DESC
-                     """.formatted(sqlDialect.substringExpression("m.content", 1, 120))
-             )) {
-            ps.setString(1, like);
-            ps.setString(2, like);
+             PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, query);
+            List<SearchResult> results = new ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
-                Set<UUID> seen = new HashSet<>();
-                while (rs.next() && results.size() < 20) {
-                    UUID id = sqlDialect.readUuid(rs, "id");
-                    if (seen.add(id)) {
-                        results.add(new SearchResult(id, rs.getString("title"), rs.getString("provider"), rs.getString("model"), rs.getString("snippet")));
-                    }
+                while (rs.next()) {
+                    results.add(new SearchResult(
+                            sqlDialect.readUuid(rs, "id"),
+                            rs.getString("title"),
+                            rs.getString("provider"),
+                            rs.getString("model"),
+                            searchSnippet(rs)
+                    ));
                 }
             }
+            return results;
         }
-        return results;
+    }
+
+    private String searchSnippet(ResultSet rs) throws SQLException {
+        String text = rs.getString("preview");
+        if (text == null) {
+            return null;
+        }
+
+        int first = rs.getInt("first_unit");
+        int offset = Math.max(0, first - SNIPPET_RADIUS);
+        int start = first - offset;
+        int end = Math.min(rs.getInt("last_unit") - offset, 2 * SNIPPET_RADIUS);
+        // SQLite counts code points; H2 counts UTF-16 units.
+        if (sqlDialect.backend() == StorageBackend.H2) {
+            start = text.codePointCount(0, start);
+            end = text.codePointCount(0, end);
+        }
+
+        int size = text.codePointCount(0, text.length());
+        int context = Math.max(0, (SNIPPET_LENGTH - (end - start)) / 2);
+        int from = Math.max(0, Math.min(start - context, size - SNIPPET_LENGTH));
+        int to = Math.min(size, from + SNIPPET_LENGTH);
+        String snippet = text.substring(text.offsetByCodePoints(0, from), text.offsetByCodePoints(0, to));
+        boolean hasMore = to < size || offset + 2 * SNIPPET_RADIUS < rs.getInt("full_length");
+        return (offset > 0 || from > 0 ? "…" : "") + LINE_BREAKS_AND_TABS.matcher(snippet).replaceAll(" ")
+                + (hasMore ? "…" : "");
     }
 
     private List<Path> updateRetainedEntry(
