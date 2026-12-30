@@ -28,8 +28,12 @@ public final class H2SqlDialect implements SqlDialect {
     }
 
     @Override
-    public String substringExpression(String expression, int start, int length) {
-        return "SUBSTRING(%s, %d, %d)".formatted(expression, start, length);
+    public String originalOffsetExpression(String text, String offset, boolean end) {
+        // LOWER can expand İ into i + combining dot. Mark the extra unit on the left for
+        // starts and on the right for ends so a partial match includes the whole character.
+        return """
+                CASE WHEN LENGTH(%1$s) = LENGTH(LOWER(%1$s)) THEN %2$s
+                     ELSE LENGTH(REPLACE(LEFT(REPLACE(%1$s, 'İ', '%3$s'), %2$s), 'İ', '')) END
+                """.formatted(text, offset, end ? "iİ" : "İi");
     }
-
 }

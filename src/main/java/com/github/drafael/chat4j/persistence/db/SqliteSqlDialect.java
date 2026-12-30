@@ -33,10 +33,4 @@ public final class SqliteSqlDialect implements SqlDialect {
         String value = resultSet.getString(columnLabel);
         return isBlank(value) ? null : UUID.fromString(value);
     }
-
-    @Override
-    public String substringExpression(String expression, int start, int length) {
-        return "substr(%s, %d, %d)".formatted(expression, start, length);
-    }
-
 }
