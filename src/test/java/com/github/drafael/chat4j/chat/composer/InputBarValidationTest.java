@@ -284,6 +284,40 @@ class InputBarValidationTest {
     }
 
     @Test
+    @DisplayName("Agentic keeps slash input as text and never offers Chat skills")
+    @SuppressWarnings("unchecked")
+    void setExternalMode_withSlashDraft_hidesChatSkillsUntilChatReturns() throws Exception {
+        var subject = new InputBar();
+        try {
+            var field = InputBar.class.getDeclaredField("availableSkills");
+            field.setAccessible(true);
+            var skills = (List<SkillCommand>) field.get(subject);
+            skills.add(new SkillCommand("review", "Review files"));
+            var refresh = InputBar.class.getDeclaredMethod("updateSlashSuggestions");
+            refresh.setAccessible(true);
+            var list = readSlashSuggestionsList(subject);
+            var editor = readInputTextArea(subject);
+            subject.setText("/review");
+            refresh.invoke(subject);
+            assertThat(list.getModel().getSize()).isOne();
+
+            subject.setExternalMode(true, false, null, null);
+            assertThat(list.getModel().getSize()).isZero();
+            refresh.invoke(subject);
+            assertThat(list.getModel().getSize()).isZero();
+            assertThat(editor.getClientProperty("JTextField.placeholderText").toString()).doesNotContain("skills");
+            assertThat(subject.getRawText()).isEqualTo("/review");
+
+            subject.setExternalMode(false, false, null, null);
+            refresh.invoke(subject);
+            assertThat(list.getModel().getSize()).isOne();
+            assertThat(editor.getClientProperty("JTextField.placeholderText").toString()).contains("/ for skills");
+        } finally {
+            subject.removeNotify();
+        }
+    }
+
+    @Test
     @DisplayName("Agentic accepts text paste but rejects file transfers and drops until Chat returns")
     void setExternalMode_whenAgentic_allowsOnlyPlainTextPaste() throws Exception {
         var subject = new InputBar();

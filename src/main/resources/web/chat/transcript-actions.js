@@ -189,6 +189,11 @@
     var regenerateLabel = row.classList.contains("user")
       ? "Regenerate Response"
       : "Regenerate This Response";
+    var regenerate = row.querySelector('.message-actions button[data-action="regenerate"]')
+      ? '<button data-action="regenerate"><span class="icon regenerate" aria-hidden="true"></span><span class="label">' +
+        regenerateLabel +
+        '</span><span class="shortcut"></span></button>'
+      : "";
     var selection = selectedText().trim();
     var diagram = closest(event.target, ".chat4j-mermaid-display");
     var svgPreview = closest(event.target, "img.svg-preview");
@@ -221,9 +226,7 @@
       '<button data-action="copy"><span class="icon copy" aria-hidden="true"></span><span class="label">Copy Message</span><span class="shortcut"></span></button>' +
       readAloud +
       '<div class="transcript-menu-separator"></div>' +
-      '<button data-action="regenerate"><span class="icon regenerate" aria-hidden="true"></span><span class="label">' +
-      regenerateLabel +
-      '</span><span class="shortcut"></span></button>' +
+      regenerate +
       '<button data-action="export-pdf"' +
       exportDisabled +
       '><span class="icon open-diagram" aria-hidden="true"></span><span class="label">Export to PDF…</span><span class="shortcut"></span></button>';

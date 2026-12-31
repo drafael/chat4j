@@ -353,6 +353,39 @@ class TranscriptBrowserAssetsTest {
     }
 
     @Test
+    @DisplayName("The transcript context menu offers Regenerate only when the message has that action")
+    void transcriptActionsScript_openingContextMenu_matchesMessageActions() {
+        try (Context context = Context.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build()) {
+            context.eval("js", """
+                    var listeners = {};
+                    var window = { addEventListener: function() {} };
+                    var menu = { style: {}, setAttribute: function() {}, querySelectorAll: function() { return []; } };
+                    var document = {
+                        getElementById: function() { return menu; },
+                        addEventListener: function(type, callback) { listeners[type] = callback; }
+                    };
+                    function openMenu(canRegenerate) {
+                        var row = {
+                            closest: function(selector) { return selector === ".row" ? row : null; },
+                            getAttribute: function() { return "1"; },
+                            classList: { contains: function(name) { return name === "assistant"; } },
+                            querySelector: function(selector) {
+                                return canRegenerate && selector.includes("regenerate") ? {} : null;
+                            }
+                        };
+                        listeners.contextmenu({target: row, preventDefault: function() {}, stopPropagation: function() {}});
+                        return menu.innerHTML;
+                    }
+                    """);
+            context.eval("js", TranscriptBrowserAssets.transcriptActionsScript());
+            assertThat(context.eval("js", "openMenu(true)").asString()).contains("Regenerate This Response");
+            assertThat(context.eval("js", "openMenu(false)").asString())
+                    .contains("Copy Message", "Export to PDF")
+                    .doesNotContain("regenerate", "Regenerate");
+        }
+    }
+
+    @Test
     @DisplayName("WebView mouse presses dispatch a payload-free pointer action through the transcript bridge")
     void transcriptActionsScript_whenWebViewReceivesMouseDown_dispatchesPointerAction() {
         try (Context context = Context.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build()) {

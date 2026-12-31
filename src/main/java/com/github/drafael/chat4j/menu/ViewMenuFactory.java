@@ -14,7 +14,9 @@ public class ViewMenuFactory {
 
     private static final String VIEW_MENU_TITLE = "View";
     private static final String TOGGLE_SIDEBAR = "Toggle Sidebar";
+    private static final String DROPDOWN_ITEM = "chat4j.view.dropdown";
     private static final String TOGGLE_MODEL_DROPDOWN = "Toggle Model Dropdown";
+    private static final String TOGGLE_AGENT_DROPDOWN = "Toggle Agent Dropdown";
     private static final String CHAT_SEARCH = "Chat Search";
     private static final String TOGGLE_PREVIEW = "Toggle Preview";
 
@@ -42,10 +44,11 @@ public class ViewMenuFactory {
         toggleSidebarItem.addActionListener(e -> onToggleSidebar.run());
         viewMenu.add(toggleSidebarItem);
 
-        JMenuItem toggleModelDropdownItem = new JMenuItem(TOGGLE_MODEL_DROPDOWN);
-        toggleModelDropdownItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, menuShortcutMask));
-        toggleModelDropdownItem.addActionListener(e -> onToggleModelDropdown.run());
-        viewMenu.add(toggleModelDropdownItem);
+        JMenuItem dropdownItem = new JMenuItem(TOGGLE_MODEL_DROPDOWN);
+        dropdownItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, menuShortcutMask));
+        dropdownItem.addActionListener(e -> onToggleModelDropdown.run());
+        viewMenu.add(dropdownItem);
+        viewMenu.putClientProperty(DROPDOWN_ITEM, dropdownItem);
 
         JMenuItem chatSearchItem = new JMenuItem(CHAT_SEARCH);
         chatSearchItem.setAccelerator(
@@ -59,6 +62,12 @@ public class ViewMenuFactory {
         viewMenu.add(togglePreviewMenuItem);
 
         return new CreatedViewMenu(viewMenu, togglePreviewMenuItem);
+    }
+
+    public static void syncDropdown(JMenu viewMenu, boolean agentic, boolean pickerEnabled) {
+        var item = (JMenuItem) viewMenu.getClientProperty(DROPDOWN_ITEM);
+        item.setText(agentic ? TOGGLE_AGENT_DROPDOWN : TOGGLE_MODEL_DROPDOWN);
+        item.setEnabled(!agentic || pickerEnabled);
     }
 
     public record CreatedViewMenu(JMenu menu, JCheckBoxMenuItem togglePreviewMenuItem) {

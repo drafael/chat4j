@@ -78,6 +78,7 @@ public class InputBar extends JPanel {
     private static final int STOP_BUTTON_SIZE = 28;
     private static final int INPUT_ICON_BUTTON_SIZE = 26;
     private static final int INPUT_ICON_BUTTON_ARC = 9;
+    private static final String CHAT_PLACEHOLDER = "Ask a question…  / for skills";
     private static final String INPUT_ICON_BUTTON_ACTIVE = "chat4j.inputIconButton.active";
     private static final int PROJECT_ROOT_BUTTON_HEIGHT = 24;
     private static final int PROJECT_ROOT_BUTTON_MIN_WIDTH = 72;
@@ -184,7 +185,7 @@ public class InputBar extends JPanel {
         textArea.setOpaque(false);
         textArea.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
         Fonts.apply(textArea, Font.PLAIN, Fonts.SIZE_BODY_LARGE);
-        textArea.putClientProperty("JTextField.placeholderText", "Ask, edit, or run an agent task…  / for skills");
+        textArea.putClientProperty("JTextField.placeholderText", CHAT_PLACEHOLDER);
         textArea.putClientProperty(FlatClientProperties.STYLE, "border:0,0,0,0;background:null");
         textArea.putClientProperty("JComponent.outline", null);
         textArea.setTransferHandler(attachmentTransferHandler);
@@ -649,7 +650,10 @@ public class InputBar extends JPanel {
     public void setExternalMode(boolean agentic, boolean ready, Path workspace, Runnable chooseWorkspace) {
         if (this.agentic != agentic) {
             this.agentic = agentic;
+            textArea.putClientProperty("JTextField.placeholderText", agentic ? "Describe a task…" : CHAT_PLACEHOLDER);
             if (agentic) {
+                hideSlashPopup();
+                slashSuggestions.clear();
                 invalidateAttachmentWork();
             }
             attachmentTransferHandler.setTextPasteOnly(agentic);
@@ -2058,7 +2062,7 @@ public class InputBar extends JPanel {
     }
 
     private void updateSlashSuggestions() {
-        SlashToken slashToken = detectSlashToken();
+        SlashToken slashToken = agentic ? null : detectSlashToken();
         if (slashToken == null) {
             hideSlashPopup();
             return;

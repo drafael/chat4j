@@ -5933,8 +5933,8 @@ public class ChatPanel extends JPanel {
         return modeBar;
     }
 
-    public void installAgentMenu(JMenuBar menuBar, JMenu modelsMenu) {
-        modeBar.installMenu(menuBar, modelsMenu);
+    public void installAgentMenu(JMenuBar menuBar, JMenu modelsMenu, JMenu viewMenu) {
+        modeBar.installMenu(menuBar, modelsMenu, viewMenu);
     }
 
     private void modeChanged() {
@@ -5962,7 +5962,7 @@ public class ChatPanel extends JPanel {
         if (isAgentic()) {
             return List.of(
                     new CommandCenterAction("Switch to Chat", this::toggleMode, () -> isAgentic() && canToggleMode()),
-                    new CommandCenterAction("Switch agent", modeBar::showAgents, modeBar::canSwitchAgent),
+                    new CommandCenterAction("Switch agent", this::toggleSelectorPopup, modeBar::canSwitchAgent),
                     new CommandCenterAction("Choose workspace", modeBar::chooseWorkspace, modeBar::canChooseWorkspace)
             );
         }
@@ -5970,7 +5970,7 @@ public class ChatPanel extends JPanel {
                 new CommandCenterAction("Switch to Agentic", this::toggleMode, () -> !isAgentic() && canToggleMode()),
                 new CommandCenterAction(
                         "Switch selected model",
-                        this::showModelPopupCentered,
+                        this::toggleSelectorPopup,
                         () -> !isAgentic() && inputBar.isEnabled() && !isSpeechToTextActive()
                 )
         );
@@ -6006,11 +6006,12 @@ public class ChatPanel extends JPanel {
         }
     }
 
-    public void showModelPopupCentered() {
-        if (isAgentic()) {
+    public void toggleSelectorPopup() {
+        if (shutdownInProgress) {
             return;
         }
-        if (shutdownInProgress) {
+        if (isAgentic()) {
+            modeBar.toggleAgentPopup();
             return;
         }
         if (speechToTextService.active()) {

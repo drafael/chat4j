@@ -2187,7 +2187,7 @@ public class MainFrame extends JFrame {
                         this::toggleSidebar,
                         () -> openChatSearch(null),
                         this::openCommandCenter,
-                        chatPanel::showModelPopupCentered
+                        chatPanel::toggleSelectorPopup
                 )
         );
     }
@@ -2739,7 +2739,7 @@ public class MainFrame extends JFrame {
                         chatPanel::hideModelPopup,
                         this::syncTogglePreviewMenuSelection,
                         this::toggleSidebar,
-                        chatPanel::showModelPopupCentered,
+                        chatPanel::toggleSelectorPopup,
                         () -> openChatSearch(null),
                         selected -> renderModeToggleCoordinator.apply(
                                 selected,
@@ -2774,7 +2774,7 @@ public class MainFrame extends JFrame {
                 themeMenuState::setThemesMenuBuilt,
                 fontMenuState::setFontMenuBuilt
         );
-        chatPanel.installAgentMenu(topMenusState.modelMenuBar(), boundMenusState.modelsMenu());
+        chatPanel.installAgentMenu(topMenusState.modelMenuBar(), boundMenusState.modelsMenu(), topMenusState.viewMenu());
         installPdfExportMenuItem();
     }
 

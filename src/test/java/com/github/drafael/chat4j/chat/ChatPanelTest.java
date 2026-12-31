@@ -60,6 +60,8 @@ import com.github.drafael.chat4j.persistence.model.ModelFavoritesService;
 import com.github.drafael.chat4j.persistence.model.ProviderModelCache;
 import com.github.drafael.chat4j.persistence.model.ProviderModelCacheService;
 import com.github.drafael.chat4j.persistence.settings.SettingsRepository;
+import com.github.drafael.chat4j.menu.MenuSelectionListenerBinder;
+import com.github.drafael.chat4j.menu.ViewMenuFactory;
 import com.github.drafael.chat4j.prompts.CommandCenterAction;
 import com.github.drafael.chat4j.provider.registry.ProviderRegistry;
 import com.github.drafael.chat4j.provider.support.ProviderAttachmentSupport;
@@ -95,6 +97,7 @@ import javax.swing.*;
 import javax.swing.event.PopupMenuEvent;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -3897,13 +3900,25 @@ class ChatPanelTest {
 
         runOnEdt(() -> {
             var bar = new JMenuBar();
+            var view = new ViewMenuFactory(new MenuSelectionListenerBinder()).create(
+                    KeyEvent.META_DOWN_MASK,
+                    () -> {},
+                    () -> {},
+                    () -> {},
+                    subject::toggleSelectorPopup,
+                    () -> {},
+                    selected -> {}
+            ).menu();
+            bar.add(view);
+            var dropdown = view.getItem(1);
             var models = bar.add(new JMenu("Model"));
             var originalModel = models.add("Saved model");
             bar.add(new JMenu("Font"));
-            subject.installAgentMenu(bar, models);
-            subject.installAgentMenu(bar, models);
-            assertThat(bar.getMenuCount()).isEqualTo(3);
-            var agents = bar.getMenu(1);
+            subject.installAgentMenu(bar, models, view);
+            subject.installAgentMenu(bar, models, view);
+            assertThat(bar.getMenuCount()).isEqualTo(4);
+            assertThat(dropdown.getText()).isEqualTo("Toggle Model Dropdown");
+            var agents = bar.getMenu(2);
             assertThat(agents.getText()).isEqualTo("Agents");
             assertThat(agents.isVisible()).isFalse();
             assertThat(models.isVisible()).isTrue();
@@ -3914,6 +3929,9 @@ class ChatPanelTest {
                 subject.toggleMode();
                 assertThat(models.isVisible()).isFalse();
                 assertThat(agents.isVisible()).isTrue();
+                assertThat(dropdown.getText()).isEqualTo("Toggle Agent Dropdown");
+                assertThat(dropdown.isEnabled()).isTrue();
+                assertThat(dropdown.getAccelerator()).isEqualTo(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, KeyEvent.META_DOWN_MASK));
                 assertThat(agents.getItemCount()).isEqualTo(2);
                 assertThat(agents.getItem(0).isSelected()).isTrue();
                 var option = (JRadioButtonMenuItem) agents.getItem(1);
@@ -3939,8 +3957,11 @@ class ChatPanelTest {
 
             subject.setConversationLoading(true);
             assertThat(agents.isEnabled()).isFalse();
+            assertThat(dropdown.isEnabled()).isFalse();
             subject.setConversationLoading(false);
             subject.toggleMode();
+            assertThat(dropdown.isEnabled()).isTrue();
+            assertThat(dropdown.getText()).isEqualTo("Toggle Model Dropdown");
             assertThat(agents.isVisible()).isFalse();
             assertThat(models.isVisible()).isTrue();
             assertThat(models.getItem(0)).isSameAs(originalModel);

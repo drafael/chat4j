@@ -14,6 +14,8 @@ Use **Chat** for a provider-backed conversation. Use **Agentic** to give a task 
 
 Press **⌘P** on macOS or **Ctrl+P** on Windows and Linux to open the command center. In Agentic, use **Choose workspace** or **Switch agent** if another agent is available. Switch to Chat to use prompt templates or select a model.
 
+**⌘/** or **Ctrl+/** opens the agent picker in Agentic and the model picker in Chat. In Agentic, typing `/` in the editor leaves the text in your draft instead of opening Chat4J’s skills menu.
+
 These integrations are experimental. CLI versions, authentication and permission behavior vary.
 
 | Agent | Launch route |

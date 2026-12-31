@@ -5,8 +5,10 @@ import com.github.drafael.chat4j.chat.agent.external.AgentDiscovery;
 import com.github.drafael.chat4j.chat.agent.external.AgentInstallation;
 import com.github.drafael.chat4j.chat.composer.InputBar;
 import com.github.drafael.chat4j.chat.ui.AgentIcons;
+import com.github.drafael.chat4j.menu.ViewMenuFactory;
 import com.github.drafael.chat4j.persistence.conversation.ConversationRepository.ConversationRecord;
 import com.github.drafael.chat4j.util.Fonts;
+import com.github.drafael.chat4j.util.PopupMenuSupport;
 import com.github.drafael.chat4j.util.TitleBarUiSupport;
 import java.awt.CardLayout;
 import java.awt.Cursor;
@@ -54,7 +56,9 @@ final class AgentModeBar extends JPanel {
     private final JToggleButton agent = new JToggleButton();
     private final JButton picker = new JButton();
     private final JMenu agentsMenu = new JMenu("Agents");
+    private final JPopupMenu agentPopup = PopupMenuSupport.configureNativeSafePopup(new JPopupMenu());
     private JMenu modelsMenu;
+    private JMenu viewMenu;
     private final JButton refresh = new JButton("Refresh");
     private final JLabel status = new JLabel();
     private final CardLayout layout = new CardLayout();
@@ -97,7 +101,7 @@ final class AgentModeBar extends JPanel {
         modes.add(agent);
         chat.addActionListener(e -> select(null, null));
         agent.addActionListener(e -> enterAgentic());
-        picker.addActionListener(e -> showAgents());
+        picker.addActionListener(e -> toggleAgentPopup());
         refresh.addActionListener(e -> discover());
         toggle.setOpaque(false);
         toggle.add(chat);
@@ -185,14 +189,16 @@ final class AgentModeBar extends JPanel {
         }
     }
 
-    void installMenu(JMenuBar bar, JMenu models) {
+    void installMenu(JMenuBar bar, JMenu models, JMenu viewMenu) {
         modelsMenu = models;
+        this.viewMenu = viewMenu;
         if (agentsMenu.getParent() != bar) {
             // Provider refreshes continue updating the original Model menu while it is hidden.
             agentsMenu.setVisible(agentic());
             bar.add(agentsMenu, bar.getComponentIndex(models) + 1);
         }
         updateMenus();
+        updateEnabled();
     }
 
     private void updateMenus() {
@@ -228,10 +234,14 @@ final class AgentModeBar extends JPanel {
                 && installations.stream().anyMatch(item -> !item.id().equals(agentId));
     }
 
-    void showAgents() {
-        var menu = new JPopupMenu();
-        installations.forEach(item -> menu.add(agentOption(item, false)));
-        menu.show(picker, 0, picker.getHeight());
+    void toggleAgentPopup() {
+        if (agentPopup.isVisible()) {
+            agentPopup.setVisible(false);
+        } else if (picker.isEnabled() && picker.isShowing()) {
+            agentPopup.removeAll();
+            installations.forEach(item -> agentPopup.add(agentOption(item, false)));
+            agentPopup.show(picker, 0, picker.getHeight());
+        }
     }
 
     boolean canChooseWorkspace() {
@@ -327,6 +337,12 @@ final class AgentModeBar extends JPanel {
         chat.setEnabled(mutable);
         picker.setEnabled(mutable && available());
         agentsMenu.setEnabled(picker.isEnabled());
+        if (viewMenu != null) {
+            ViewMenuFactory.syncDropdown(viewMenu, agentic(), picker.isEnabled());
+        }
+        if (!agentic() || !picker.isEnabled()) {
+            agentPopup.setVisible(false);
+        }
     }
 
     private void render() {
@@ -353,6 +369,7 @@ final class AgentModeBar extends JPanel {
 
     void dispose() {
         disposed = true;
+        agentPopup.setVisible(false);
         try {
             subscription.close();
         } catch (Exception e) {
