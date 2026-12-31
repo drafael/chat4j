@@ -1,6 +1,8 @@
 package com.github.drafael.chat4j.provider.capability.chat.impl;
 
+import com.github.drafael.chat4j.provider.api.content.CitationKind;
 import com.github.drafael.chat4j.provider.api.content.CitationRef;
+import com.github.drafael.chat4j.provider.support.WebSearchSourceUrlNormalizer;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.HashSet;
@@ -46,7 +48,11 @@ final class CitationAccumulator {
     }
 
     private String dedupeKey(CitationRef citation) {
-        String url = normalizeUrl(citation.url());
+        String url = citation.kind() == CitationKind.WEB
+                ? WebSearchSourceUrlNormalizer.normalize(citation.url())
+                        .map(WebSearchSourceUrlNormalizer.NormalizedUrl::key)
+                        .orElseGet(() -> normalizeUrl(citation.url()))
+                : normalizeUrl(citation.url());
         if (StringUtils.isNotBlank(url)) {
             return "%s|%s".formatted(citation.kind(), url);
         }
