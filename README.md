@@ -6,7 +6,7 @@
 ![Java](https://img.shields.io/badge/Java-21-orange?logo=openjdk)
 ![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)
 
-Chat4J is a Java 21 desktop client for cloud, OAuth, and local AI providers. It supports streaming responses, local conversation storage, Agent Mode, speech input, and read aloud. The Swing UI uses [FlatLaf](https://github.com/JFormDesigner/FlatLaf) with bundled [IntelliJ themes](https://github.com/JFormDesigner/FlatLaf/tree/main/flatlaf-intellij-themes). Transcripts render through native System WebViews via [SwingWebView](https://github.com/webliteca/swingwebview), Chromium via [jcefmaven](https://github.com/jcefmaven/jcefmaven) / [JCEF](https://github.com/chromiumembedded/java-cef), or Swing.
+Chat4J is a Java 21 desktop client for cloud, OAuth, and local AI providers. It supports streaming responses, local conversation storage, [installed agents](docs/agent-mode.md), speech input, and read aloud. The Swing UI uses [FlatLaf](https://github.com/JFormDesigner/FlatLaf) with bundled [IntelliJ themes](https://github.com/JFormDesigner/FlatLaf/tree/main/flatlaf-intellij-themes). Transcripts render through native System WebViews via [SwingWebView](https://github.com/webliteca/swingwebview), Chromium via [jcefmaven](https://github.com/jcefmaven/jcefmaven) / [JCEF](https://github.com/chromiumembedded/java-cef), or Swing.
 
 <p align="center">
   <img src="docs/assets/chat4j-themes-preview.png" alt="Chat4J desktop UI with light, dark, and teal themes" width="900">
@@ -45,6 +45,12 @@ If SmartScreen blocks Chat4J, click **More info → Run anyway**. If the install
 - **Local:** Ollama, LM Studio, Whisper.cpp, and Vosk
 
 Add API keys in **Settings** or through provider environment variables such as `OPENAI_API_KEY`. Settings tokens take precedence and are stored in Chat4J's encrypted local vault, not an OS keychain.
+
+## Chat and Agentic
+
+**Chat** is the default. If Chat4J finds a supported local agent, select **Agentic**, choose the agent and a trusted workspace, then enter a text task. You don't need a Chat4J provider for Agentic. The agent uses its own sign-in, tools and permissions. **The workspace is not a sandbox.**
+
+See [Using installed agents](docs/agent-mode.md) for supported launchers, permissions and session recovery.
 
 ## Development
 

@@ -1,14 +1,21 @@
 package com.github.drafael.chat4j.settings;
 
+import com.formdev.flatlaf.util.SystemInfo;
+import com.github.drafael.chat4j.chat.agent.external.AgentDiscovery;
 import com.github.drafael.chat4j.persistence.settings.SettingsRepository;
 import java.awt.Component;
 import java.awt.Container;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -87,6 +94,55 @@ class AgentModePanelTest {
             runOnEdt(subject::disposePanel);
             flushEdt();
         }
+    }
+
+    @Test
+    @DisplayName("Choosing, refreshing and resetting a launcher updates Settings and notifies active listeners")
+    void refreshAgents_whenManualExecutableDisappears_showsPinnedUnavailablePathUntilReset() throws Exception {
+        var settings = settingsRepo("agents");
+        var launcher = Files.createFile(tempDir.resolve(SystemInfo.isWindows ? "manual.exe" : "manual"));
+        launcher.toFile().setExecutable(true);
+        var notifications = new AtomicInteger();
+        var subject = callOnEdt(() -> new AgentModePanel(settings, title -> launcher));
+        try {
+            try (var ignored = AgentDiscovery.onChange(notifications::incrementAndGet)) {
+                clickAndAwait(subject, "agentRefresh");
+                clickAndAwait(subject, "agentChooseExecutable");
+
+                assertThat(settings.get("chat4j.agent.executable.opencode")).contains(launcher.toString());
+                assertThat(callOnEdt(() -> selectedAgent(subject))).contains("OpenCode", "Found (unverified)");
+                assertThat(callOnEdt(() -> executablePath(subject))).isEqualTo(launcher.toString());
+
+                Files.delete(launcher);
+                clickAndAwait(subject, "agentRefresh");
+                assertThat(callOnEdt(() -> selectedAgent(subject))).contains("OpenCode", "Unavailable");
+                assertThat(callOnEdt(() -> executablePath(subject))).isEqualTo(launcher.toString());
+                assertThat(notifications).hasValue(3);
+            }
+            clickAndAwait(subject, "agentUsePath");
+            assertThat(settings.get("chat4j.agent.executable.opencode")).isEmpty();
+            assertThat(notifications).hasValue(3);
+        } finally {
+            runOnEdt(subject::disposePanel);
+            flushEdt();
+        }
+    }
+
+    private void clickAndAwait(AgentModePanel subject, String buttonName) throws Exception {
+        var saved = callOnEdt(() -> {
+            findComponentByName(subject, buttonName, JButton.class).doClick(0);
+            return subject.savePendingChangesAsync();
+        });
+        assertThat(saved.get(10, TimeUnit.SECONDS)).isTrue();
+        flushEdt();
+    }
+
+    private String selectedAgent(AgentModePanel subject) {
+        return String.valueOf(findComponentByName(subject, "agentSelector", JComboBox.class).getSelectedItem());
+    }
+
+    private String executablePath(AgentModePanel subject) {
+        return findComponentByName(subject, "agentExecutablePath", JTextField.class).getText();
     }
 
     private boolean awaitSave(AgentModePanel subject) throws Exception {

@@ -7,6 +7,10 @@ import com.github.drafael.chat4j.chat.agent.AgentProviderAdapterFactory;
 import com.github.drafael.chat4j.chat.agent.AgentRunCallbacks;
 import com.github.drafael.chat4j.chat.agent.AgentRunRequest;
 import com.github.drafael.chat4j.chat.agent.AgentToolActivity;
+import com.github.drafael.chat4j.chat.agent.external.AgentActivity;
+import com.github.drafael.chat4j.chat.agent.external.AgentEvents;
+import com.github.drafael.chat4j.chat.agent.external.AgentInstallation;
+import com.github.drafael.chat4j.chat.agent.external.AgentTimeline;
 import com.github.drafael.chat4j.chat.agent.LocalToolRuntime;
 import com.github.drafael.chat4j.chat.agent.McpApprovalHandler;
 import com.github.drafael.chat4j.chat.composer.AttachmentStager;
@@ -190,6 +194,11 @@ public class ChatPanel extends JPanel {
     private final JPanel messagesContainer;
     private JPanel emptyStatePanel;
     private final InputBar inputBar;
+    private AgentModeBar modeBar;
+    private AgentSessions agentSessions;
+    private final AgentApprovalPanel agentApproval = new AgentApprovalPanel();
+    private final Map<String, ChatMessageView> timelineText = new LinkedHashMap<>();
+    private final Map<String, ActivityBubble> timelineActivities = new LinkedHashMap<>();
     private final ComposerPanel composerPanel;
     private final JLayeredPane bodyLayered;
     private final JPanel bodyContent;
@@ -497,6 +506,7 @@ public class ChatPanel extends JPanel {
 
         bodyContent = new JPanel(new BorderLayout());
         bodyContent.setOpaque(false);
+        bodyContent.add(agentApproval, BorderLayout.NORTH);
         bodyContent.add(messagesContainer, BorderLayout.CENTER);
         bodyContent.add(composerPanel, BorderLayout.SOUTH);
 
@@ -1038,14 +1048,14 @@ public class ChatPanel extends JPanel {
         if (!preflightSend()) {
             return;
         }
-        SendRuntimeSnapshot runtime = captureSendRuntime();
+        ExecutionTarget runtime = isAgentic() ? modeBar.target() : captureSendRuntime();
         if (runtime == null) {
             inputBar.showValidationMessage("Select a model/provider before sending.");
             return;
         }
 
-        boolean agentModeEnabled = inputBar.isAgentModeEnabled();
-        Path agentProjectRoot = inputBar.getAgentProjectRoot();
+        boolean agentModeEnabled = modeBar == null && inputBar.isAgentModeEnabled();
+        Path agentProjectRoot = modeBar == null ? inputBar.getAgentProjectRoot() : null;
 
         UUID conversationId = resolveConversationId();
         long sendJobId = sendJobCounter.incrementAndGet();
@@ -1072,13 +1082,10 @@ public class ChatPanel extends JPanel {
 
         sendJob.worker = Thread.startVirtualThread(() -> {
             try {
-                admitProvider(sendJob);
-                ProviderSelectionSnapshot admittedSnapshot = providerSelectionSnapshot(sendJob);
-                Message preparedMessage = sendPreparer.prepare(
-                        composerState,
-                        admittedSnapshot,
-                        sendJob.cancelled::get
-                );
+                admitTarget(sendJob);
+                Message preparedMessage = sendJob.runtime instanceof ExecutionTarget.Agent
+                        ? Message.user(composerState.text())
+                        : sendPreparer.prepare(composerState, providerSelectionSnapshot(sendJob), sendJob.cancelled::get);
                 Message userMessage = finalizePreparedUserMessage(sendJob, new Message(
                         preparedMessage.role(),
                         preparedMessage.parts(),
@@ -1128,7 +1135,12 @@ public class ChatPanel extends JPanel {
         if (!preflightSend()) {
             return true;
         }
-        SendRuntimeSnapshot runtime = captureSendRuntime();
+        ExecutionTarget runtime = isAgentic() ? modeBar.target() : captureSendRuntime();
+        if ((runtime instanceof ExecutionTarget.Agent || original.runtime instanceof ExecutionTarget.Agent)
+                && !Objects.equals(runtime, original.runtime)) {
+            inputBar.showValidationMessage("Restore the original target before retrying this unsaved message.");
+            return true;
+        }
         if (runtime == null) {
             inputBar.showValidationMessage("Select a model/provider before retrying.");
             return true;
@@ -1160,7 +1172,7 @@ public class ChatPanel extends JPanel {
         beginPreparing(retry);
         retry.worker = Thread.startVirtualThread(() -> {
             try {
-                admitProvider(retry);
+                admitTarget(retry);
                 Message retryMessage = finalizePreparedUserMessage(retry, original.preparedUserMessage);
                 retry.preparedUserMessage = retryMessage;
                 SwingUtilities.invokeLater(() -> commitPreparedSend(retry, retryMessage));
@@ -1294,6 +1306,9 @@ public class ChatPanel extends JPanel {
     }
 
     private void handleDurableUserMessageFailure(SendJob sendJob, Throwable error) {
+        if (sendJob.createsConversation && sendJob.runtime instanceof ExecutionTarget.Agent) {
+            agentSessions.remove(sendJob.conversationId);
+        }
         boolean indeterminate = error instanceof ConversationPersistenceIndeterminateException;
         String safeMessage = ProviderExceptionMapper.sanitizeMessage(error, sendJob.apiKey);
         boolean visibleConversation = isVisibleConversation(sendJob.conversationId);
@@ -1328,7 +1343,8 @@ public class ChatPanel extends JPanel {
                 sendJob.agentModeEnabled,
                 sendJob.agentProjectRoot,
                 sendJob.requestedWebSearch,
-                visibleConversation
+                visibleConversation,
+                sendJob.runtime instanceof ExecutionTarget.Agent target ? target.installation().id() : null
         );
     }
 
@@ -1371,6 +1387,9 @@ public class ChatPanel extends JPanel {
     }
 
     private void handlePreparationFailure(SendJob sendJob, Throwable error) {
+        if (sendJob.runtime instanceof ExecutionTarget.Agent && !shutdownInProgress) {
+            modeBar.discover();
+        }
         String safeMessage = ProviderExceptionMapper.sanitizeMessage(error, sendJob.apiKey);
         if (!activeSendJobs.containsKey(sendJob.jobId)) {
             sendJob.clearCredentialReferences();
@@ -1572,6 +1591,13 @@ public class ChatPanel extends JPanel {
         sendJob.phase = SendPhase.STREAMING;
         StreamingSession session = beginStreamingSession(sendJob.conversationId, sendJob.provider);
         sendJob.streamSessionId = session.sessionId;
+        if (sendJob.runtime instanceof ExecutionTarget.Agent) {
+            session.timeline = new AgentTimeline();
+            if (isVisibleSession(session)) {
+                timelineText.clear();
+                timelineActivities.clear();
+            }
+        }
         refreshWebTranscript(true);
 
         AgentRunCallbacks callbacks = new AgentRunCallbacks(
@@ -1650,6 +1676,10 @@ public class ChatPanel extends JPanel {
 
         session.worker = Thread.startVirtualThread(() -> {
             try {
+                if (session.timeline != null) {
+                    streamAgentTurn(session, requestHistory.getLast().content(), callbacks);
+                    return;
+                }
                 ensureCredentialsCurrentForTransport(sendJob);
                 if (sendJob.agentModeEnabled) {
                     AgentRunRequest request = new AgentRunRequest(
@@ -1662,7 +1692,7 @@ public class ChatPanel extends JPanel {
                     agentOrchestrator.streamCompletion(
                             sendJob.runtime.providerName(),
                             sendJob.runtime.modelId(),
-                            sendJob.runtime.baseUrl(),
+                            sendJob.chatRuntime().baseUrl(),
                             sendJob.apiKey,
                             sendJob.agentSystemPromptAppend,
                             sessionScopedProvider(session),
@@ -1848,12 +1878,12 @@ public class ChatPanel extends JPanel {
                 || DeepSeekNativeWebSearchSupport.supports(
                         sendJob.runtime.providerName(),
                         sendJob.runtime.modelId(),
-                        sendJob.runtime.baseUrl()
+                        sendJob.chatRuntime().baseUrl()
                 );
     }
 
     private boolean nativeWebSearchEnabled(SendJob sendJob) {
-        return sendJob.webSearchEnabled && sendJob.runtime.webSearchOutcome().supported();
+        return sendJob.webSearchEnabled && sendJob.chatRuntime().webSearchOutcome().supported();
     }
 
     private void initializeConsultedSourceActivity(StreamingSession session) {
@@ -1978,6 +2008,121 @@ public class ChatPanel extends JPanel {
         currentAssistantWebSearchBubble.setText(normalizedActivity);
         refreshWebTranscript(true);
         scrollToBottom();
+    }
+
+    private void streamAgentTurn(StreamingSession session, String prompt, AgentRunCallbacks callbacks) throws Exception {
+        AgentEvents events = new AgentEvents() {
+            @Override
+            public void text(String delta) {
+                synchronized (terminalPersistenceLock) {
+                    if (!canAcceptStreamingCallback(session)) {
+                        return;
+                    }
+                    appendAssistantResponse(session, delta);
+                }
+                queueTimelineRefresh(session);
+            }
+
+            @Override
+            public void activity(AgentActivity update) {
+                synchronized (terminalPersistenceLock) {
+                    if (!canAcceptStreamingCallback(session)) {
+                        return;
+                    }
+                    session.timeline.update(update, session.response.length());
+                }
+                queueTimelineRefresh(session);
+            }
+
+            @Override
+            public boolean approve(String title, String action) {
+                String id = UUID.randomUUID().toString();
+                activity(new AgentActivity(id, "", "permission", "Permission", "AWAITING_APPROVAL", "", -1));
+                boolean allowed = agentApproval.request(title, action,
+                        () -> isVisibleSession(session) && !removed && canAcceptStreamingCallback(session));
+                activity(new AgentActivity(id, "", "permission", allowed ? "Allowed once" : "Denied",
+                        allowed ? "COMPLETED" : "SKIPPED", "", -1));
+                return allowed && !cancelled();
+            }
+
+            @Override
+            public boolean cancelled() {
+                return !canAcceptStreamingCallback(session);
+            }
+        };
+        try {
+            agentSessions.prompt(session.conversationId, prompt, events, session::registerActiveRequest);
+        } finally {
+            session.clearActiveRequest();
+        }
+        if (!events.cancelled()) {
+            callbacks.onComplete().run();
+        }
+    }
+
+    private void queueTimelineRefresh(StreamingSession session) {
+        if (session.timelineRefreshQueued.compareAndSet(false, true)) {
+            SwingUtilities.invokeLater(() -> {
+                session.timelineRefreshQueued.set(false);
+                if (session.isLive() && isVisibleSession(session)) {
+                    renderAgentTurn(session, history.size(), false);
+                }
+            });
+        }
+    }
+
+    private void renderAgentTurn(StreamingSession session, int index, boolean complete) {
+        List<AgentTimeline.Row> rows;
+        synchronized (terminalPersistenceLock) {
+            rows = session.timeline.rows(session.response.toString());
+        }
+        session.visibleAssistantOutputRendered = !rows.isEmpty();
+        renderAgentRows(rows, index, complete);
+        refreshWebTranscript(true);
+        scrollToBottom();
+    }
+
+    private void renderAgentRows(List<AgentTimeline.Row> rows, int index, boolean complete) {
+        // Completing adjacent reads can collapse several live rows into a single group.
+        Set<String> active = rows.stream().map(AgentTimeline.Row::id).collect(toUnmodifiableSet());
+        timelineActivities.entrySet().removeIf(entry -> {
+            if (active.contains(entry.getKey())) {
+                return false;
+            }
+            removeMessageComponentFromPanel(entry.getValue());
+            return true;
+        });
+        for (AgentTimeline.Row row : rows) {
+            if (row.isText()) {
+                ChatMessageView view = timelineText.computeIfAbsent(row.id(), ignored -> {
+                    ChatMessageView bubble = createMessageView(Role.ASSISTANT);
+                    addAssistantBubble(bubble);
+                    setMessageIndex(bubble, index);
+                    return bubble;
+                });
+                if (!row.text().equals(view.getFullText())) {
+                    view.setText(row.text());
+                }
+                if (complete) {
+                    prepareReadAloudAvailability(view);
+                }
+            } else {
+                String key = activeConversationId + ":" + index + ":" + row.id();
+                ActivityBubble bubble = timelineActivities.get(row.id());
+                if (bubble == null) {
+                    bubble = new ActivityBubble(true);
+                    timelineActivities.put(row.id(), bubble);
+                    bubble.setAgentActivity(key, row.title(), row.detail());
+                    addActivityBubble(bubble, null);
+                } else if (!bubble.getTitleText().equals(row.title()) || !bubble.getFullText().equals(row.detail())) {
+                    bubble.setAgentActivity(key, row.title(), row.detail());
+                }
+            }
+        }
+        if (complete) {
+            timelineText.clear();
+            timelineActivities.clear();
+        }
     }
 
     private void handleAgentToolActivity(StreamingSession session, AgentToolActivity activity) {
@@ -2449,6 +2594,18 @@ public class ChatPanel extends JPanel {
     }
 
     private boolean preflightSend() {
+        if (isAgentic()) {
+            ComposerState draft = inputBar.getComposerState();
+            if (modeBar.target() == null) {
+                inputBar.showValidationMessage("Choose an installed agent and a trusted workspace.");
+                return false;
+            }
+            if (!draft.attachments().isEmpty() || !draft.activeSkills().isEmpty()) {
+                inputBar.showValidationMessage("This agent accepts text only. Remove attachments and Chat skills.");
+                return false;
+            }
+            return true;
+        }
         if (installedProviderScope < 0L) {
             inputBar.showValidationMessage("Provider configuration is still loading. Try again in a moment.");
             return false;
@@ -2508,7 +2665,7 @@ public class ChatPanel extends JPanel {
     }
 
     private void emitAgentSettingsEvent() {
-        if (stagedRuntimeLoad == null && agentSettingsChangedListener != null && persistedConversationId != null) {
+        if (modeBar == null && stagedRuntimeLoad == null && agentSettingsChangedListener != null && persistedConversationId != null) {
             agentSettingsChangedListener.accept(new AgentSettingsEvent(
                     persistedConversationId,
                     inputBar.isAgentModeRequested(),
@@ -2631,6 +2788,9 @@ public class ChatPanel extends JPanel {
     }
 
     private boolean credentialsChangedSinceAdmission(SendJob sendJob) {
+        if (sendJob.runtime instanceof ExecutionTarget.Agent) {
+            return false;
+        }
         String providerName = sendJob.runtime.providerName();
         return credentialChangesPending.containsKey(providerName)
                 || credentialChangeVersion(providerName) != sendJob.admittedCredentialVersion;
@@ -2716,10 +2876,18 @@ public class ChatPanel extends JPanel {
         return new ProviderSelectionSnapshot(
                 sendJob.runtime.providerName(),
                 sendJob.runtime.modelId(),
-                sendJob.runtime.capabilities(),
-                sendJob.runtime.baseUrl(),
+                sendJob.chatRuntime().capabilities(),
+                sendJob.chatRuntime().baseUrl(),
                 sendJob.apiKey
         );
+    }
+
+    private void admitTarget(SendJob sendJob) throws Exception {
+        if (sendJob.runtime instanceof ExecutionTarget.Agent target) {
+            agentSessions.prepare(sendJob.conversationId, target, sendJob.cancelled::get);
+        } else {
+            admitProvider(sendJob);
+        }
     }
 
     private void admitProvider(SendJob sendJob) {
@@ -2729,7 +2897,7 @@ public class ChatPanel extends JPanel {
             throw new IllegalArgumentException("Select a valid project folder to enable Agent Mode.");
         }
         String providerName = sendJob.runtime.providerName();
-        ModelFilters.openAiRetirementNotice(providerName, sendJob.runtime.baseUrl(), sendJob.runtime.modelId())
+        ModelFilters.openAiRetirementNotice(providerName, sendJob.chatRuntime().baseUrl(), sendJob.chatRuntime().modelId())
                 .ifPresent(message -> {
                     throw new IllegalArgumentException(message);
                 });
@@ -2738,14 +2906,14 @@ public class ChatPanel extends JPanel {
         if (credentialChangesPending.containsKey(providerName)) {
             throw new IllegalStateException("Provider credentials are still updating.");
         }
-        if (sendJob.agentModeEnabled && (sendJob.webSearchEnabled || sendJob.runtime.webSearchOutcome().required())) {
+        if (sendJob.agentModeEnabled && (sendJob.webSearchEnabled || sendJob.chatRuntime().webSearchOutcome().required())) {
             throw new IllegalArgumentException("Agent Mode and Web Search cannot be enabled together.");
         }
         if ((sendJob.requestedWebSearch || sendJob.webSearchEnabled)
-                && !sendJob.runtime.webSearchOutcome().supported()) {
+                && !sendJob.chatRuntime().webSearchOutcome().supported()) {
             throw new IllegalArgumentException("Native Web Search is no longer available for the selected provider configuration.");
         }
-        ProviderRegistry.ProviderDef providerDefinition = sendJob.runtime.providerDefinition();
+        ProviderRegistry.ProviderDef providerDefinition = sendJob.chatRuntime().providerDefinition();
         boolean requiresCopilotRevalidation = !sendJob.providerAdmitted
                 && sendJob.webSearchEnabled
                 && Strings.CS.equals(providerDefinition.name(), COPILOT_PROVIDER_NAME);
@@ -2783,7 +2951,7 @@ public class ChatPanel extends JPanel {
         }
         boolean usable = modelCacheService.findUsableModels(
                         sendJob.runtime.providerName(),
-                        sendJob.runtime.baseUrl()
+                        sendJob.chatRuntime().baseUrl()
                 )
                 .filter(models -> models.contains(modelId))
                 .isPresent();
@@ -3022,13 +3190,15 @@ public class ChatPanel extends JPanel {
         boolean buttonsWereVisible = Arrays.stream(bar.getComponents()).anyMatch(Component::isVisible);
         bar.removeAll();
         bar.add(createCopyMessageButton(bubble));
-        if (role == Role.USER) {
+        if (role == Role.USER && !isAgentic()) {
             bar.add(createEditMessageButton(bubble));
         }
         if (canReadAloud(bubble, role) || textToSpeechService.isReadAloudActive(swingReadAloudKey(bubble))) {
             bar.add(createReadAloudButton(bubble));
         }
-        bar.add(createRegenerateButton(bubble));
+        if (!isAgentic()) {
+            bar.add(createRegenerateButton(bubble));
+        }
         int buttonCount = bar.getComponentCount();
         int buttonGapWidth = Math.max(0, buttonCount - 1) * 2;
         Dimension size = new Dimension(BUBBLE_ACTION_BUTTON_SIZE * buttonCount + buttonGapWidth, BUBBLE_ACTION_BAR_HEIGHT);
@@ -3176,7 +3346,15 @@ public class ChatPanel extends JPanel {
     }
 
     private String readAloudSourceText(ChatMessageView bubble) {
-        return StringUtils.trimToEmpty(bubble.getFullText());
+        return StringUtils.trimToEmpty(messageActionText(bubble));
+    }
+
+    private String messageActionText(ChatMessageView bubble) {
+        if (isAgentic() && bubble.getRole() == Role.ASSISTANT) {
+            // Several timeline rows can refer to the same saved assistant message.
+            return StringUtils.defaultIfEmpty(storedAssistantMessageText(messageIndex(bubble)), bubble.getFullText());
+        }
+        return bubble.getFullText();
     }
 
     private void showReadAloudError(long uiGeneration, String message) {
@@ -3275,7 +3453,7 @@ public class ChatPanel extends JPanel {
     }
 
     private void copyBubbleTextToClipboard(ChatMessageView bubble) {
-        copyTextToClipboard(bubble.getFullText());
+        copyTextToClipboard(messageActionText(bubble));
     }
 
     public boolean canCopyRecentResponse() {
@@ -3299,6 +3477,9 @@ public class ChatPanel extends JPanel {
     }
 
     private void startEditingUserMessage(ChatMessageView bubble) {
+        if (isAgentic()) {
+            return;
+        }
         if (speechToTextService.active()) {
             inputBar.showValidationMessage("Finish or cancel transcription before editing messages.");
             return;
@@ -3623,7 +3804,7 @@ public class ChatPanel extends JPanel {
     }
 
     private boolean canRegenerateFrom(ChatMessageView bubble) {
-        if (selectedProviderDef() == null || isVisibleConversationBusy()) {
+        if (isAgentic() || selectedProviderDef() == null || isVisibleConversationBusy()) {
             return false;
         }
         int historyMessageIndex = messageIndex(bubble);
@@ -3650,7 +3831,7 @@ public class ChatPanel extends JPanel {
     }
 
     private void regenerateFromBubble(ChatMessageView bubble) {
-        if (shutdownInProgress) {
+        if (isAgentic() || shutdownInProgress) {
             return;
         }
         if (speechToTextService.active()) {
@@ -3852,6 +4033,10 @@ public class ChatPanel extends JPanel {
     }
 
     public void disposeViewResources() {
+        agentApproval.dismiss();
+        if (modeBar != null) {
+            modeBar.dispose();
+        }
         clearReadAloudAvailability();
         disposeMessageViews();
         if (modelPopup != null) {
@@ -3947,6 +4132,9 @@ public class ChatPanel extends JPanel {
     }
 
     private void refreshComposerAvailability() {
+        if (modeBar != null) {
+            modeBar.updateEnabled();
+        }
         inputBar.setConversationBusy(isVisibleConversationBusy());
         updatePdfExportAvailability();
         inputBar.setProviderReady(selectedProviderDef() != null && StringUtils.isNotBlank(selectedModelId));
@@ -4094,6 +4282,14 @@ public class ChatPanel extends JPanel {
             if (!activityBubble.isVisible()) {
                 return null;
             }
+            if (activityBubble.getAgentActivityId() != null) {
+                return ConversationEntry.agentActivity(
+                        activityBubble.getAgentActivityId(),
+                        activityBubble.getTitleText(),
+                        activityBubble.getFullText(),
+                        activityBubble.isCollapsed()
+                );
+            }
             return ConversationEntry.activity(
                     activityBubble.getTitleText(),
                     activityBubble.getFullText(),
@@ -4124,7 +4320,8 @@ public class ChatPanel extends JPanel {
                 transcriptMessageIndex,
                 attachments,
                 messageView.contentPartsSnapshot(),
-                messageMeta(component)
+                messageMeta(component),
+                isAgentic() ? messageActionText(messageView) : null
         );
     }
 
@@ -4229,12 +4426,22 @@ public class ChatPanel extends JPanel {
                 promptQuickActions,
                 new EmptyStateActions(
                         text -> runEmptyStateAction(() -> inputBar.setText(text)),
-                        () -> runEmptyStateAction(() -> inputBar.requestAgentModeEnabled(true)),
+                        () -> runEmptyStateAction(() -> {
+                            if (modeBar == null) {
+                                inputBar.requestAgentModeEnabled(true);
+                            } else if (isAgentic()) {
+                                modeBar.chooseWorkspace();
+                            } else {
+                                modeBar.enterAgentic();
+                            }
+                        }),
                         () -> runEmptyStateAction(() -> inputBar.requestAttachmentPicker()),
                         () -> runEmptyStateAction(() -> inputBar.requestWebSearchEnabled(true)),
                         () -> runEmptyStateAction(inputBar::requestInputFocus)
                 ),
-                nativeWebSearchOutcome.supported()
+                !isAgentic() && nativeWebSearchOutcome.supported(),
+                modeBar == null || modeBar.available(),
+                isAgentic()
         );
     }
 
@@ -4431,6 +4638,7 @@ public class ChatPanel extends JPanel {
                 selectMessageItem.setEnabled(!bubble.getFullText().isEmpty());
                 selectConversationItem.setEnabled(hasAnyConversationText());
                 readAloudSeparator.setVisible(updateReadAloudMenuItem(readAloudItem, bubble));
+                regenerateItem.setVisible(!isAgentic());
                 regenerateItem.setEnabled(canRegenerateFrom(bubble));
                 exportPdfItem.setEnabled(canExportPdf());
                 clearChatItem.setVisible(canClearChat());
@@ -4986,6 +5194,7 @@ public class ChatPanel extends JPanel {
     }
 
     public void resetConversationRuntimeState() {
+        restoreAgentSelection(null);
         stagedRuntimeLoad = null;
         pendingWebSearchOptOut = null;
         requestedWebSearch = false;
@@ -5076,8 +5285,7 @@ public class ChatPanel extends JPanel {
         continuation.persistenceAlreadyCanonical = true;
         activeSendJobs.put(continuation.jobId, continuation);
         beginPreparing(continuation);
-        boolean credentialsChanged = credentialChangesPending.containsKey(continuation.runtime.providerName())
-                || credentialChangeVersion(continuation.runtime.providerName()) != continuation.admittedCredentialVersion;
+        boolean credentialsChanged = credentialsChangedSinceAdmission(continuation);
         if (continuation.providerContinuationCancelled || credentialsChanged) {
             continuation.providerContinuationCancelled = true;
             completePreparedSend(
@@ -5095,7 +5303,7 @@ public class ChatPanel extends JPanel {
         }
         continuation.worker = Thread.startVirtualThread(() -> {
             try {
-                admitProvider(continuation);
+                admitTarget(continuation);
                 SwingUtilities.invokeLater(() -> {
                     if (shutdownInProgress || !isPreparing(continuation)) {
                         abandonSendJob(continuation);
@@ -5167,6 +5375,9 @@ public class ChatPanel extends JPanel {
 
         blockedConversationIds.removeAll(ids);
         discardedConversationIds.addAll(ids);
+        if (agentSessions != null) {
+            ids.forEach(agentSessions::remove);
+        }
         ids.forEach(this::clearPendingAssistantRecovery);
         failedUserSends.values().stream()
                 .filter(failed -> ids.contains(failed.sendJob().conversationId))
@@ -5209,7 +5420,10 @@ public class ChatPanel extends JPanel {
         sendJobs.forEach(this::discardSendJob);
         sessions.forEach(this::discardStreamingSession);
         updateGenerationIndicator();
+        agentApproval.dismiss();
         CompletableFuture<?>[] cleanupTasks = Stream.of(
+                        agentSessions == null ? Stream.<CompletableFuture<Void>>empty()
+                                : Stream.of(closeActiveRequestAsync(agentSessions::close)),
                         activeRequests.stream().map(this::closeActiveRequestAsync),
                         workers.stream().map(this::awaitWorkerAsync),
                         sendJobs.stream().map(sendJob -> sendJob.durableUserMessageSettlement)
@@ -5435,6 +5649,8 @@ public class ChatPanel extends JPanel {
     }
 
     private void disposeMessageViews() {
+        timelineText.clear();
+        timelineActivities.clear();
         thinkingBubbles.forEach(ActivityBubble::dispose);
         collectBubbles().stream()
                 .filter(bubble -> !bubble.isDisposed())
@@ -5623,6 +5839,10 @@ public class ChatPanel extends JPanel {
                     List<AgentToolActivityMeta> agentToolActivities = msg.meta() == null
                             ? emptyList()
                             : msg.meta().agentToolActivities();
+                    if (agentToolActivities.stream().anyMatch(activity -> activity.textOffset() >= 0)) {
+                        renderAgentRows(AgentTimeline.restore(msg.content(), agentToolActivities), messageIndex, true);
+                        continue;
+                    }
                     agentToolActivities.stream()
                             .map(this::toAgentToolActivity)
                             .forEach(this::addPersistedAgentToolBubble);
@@ -5711,6 +5931,58 @@ public class ChatPanel extends JPanel {
         return seedModels.isEmpty() ? null : seedModels.getFirst();
     }
 
+    public JComponent installAgentSelector(
+            ConversationRepository repository,
+            BooleanSupplier startNewChat,
+            Supplier<List<AgentInstallation>> discovery
+    ) {
+        agentSessions = new AgentSessions(repository, AgentSessions::connect);
+        modeBar = new AgentModeBar(
+                modelSelectorBtn,
+                inputBar,
+                startNewChat,
+                this::canChangeMode,
+                () -> persistedConversationId != null || !history.isEmpty(),
+                this::modeChanged,
+                discovery
+        );
+        modeChanged();
+        return modeBar;
+    }
+
+    private void modeChanged() {
+        hideModelPopup();
+        refreshEmptyStatePanel();
+        refreshComposerAvailability();
+        refreshBubbleActionBars();
+        updateClearChatButtonVisibility();
+    }
+
+    public boolean isAgentic() {
+        return modeBar != null && modeBar.agentic();
+    }
+
+    private boolean canChangeMode() {
+        return !shutdownInProgress && !conversationLoading && !isVisibleConversationBusy()
+                && editingUserMessage == null && !speechToTextService.active();
+    }
+
+    public boolean canToggleMode() {
+        return modeBar != null && modeBar.available() && canChangeMode();
+    }
+
+    public void toggleMode() {
+        if (canToggleMode()) {
+            modeBar.toggle();
+        }
+    }
+
+    public void restoreAgentSelection(ConversationRepository.ConversationRecord conversation) {
+        if (modeBar != null) {
+            modeBar.restore(conversation);
+        }
+    }
+
     public InputBar getInputBar() {
         return inputBar;
     }
@@ -5730,6 +6002,9 @@ public class ChatPanel extends JPanel {
     }
 
     public void showModelPopupCentered() {
+        if (isAgentic()) {
+            return;
+        }
         if (shutdownInProgress) {
             return;
         }
@@ -5880,6 +6155,7 @@ public class ChatPanel extends JPanel {
     }
 
     public void beginShutdown() {
+        agentApproval.dismiss();
         synchronized (terminalPersistenceLock) {
             shutdownInProgress = true;
             stagedRuntimeLoad = null;
@@ -5943,6 +6219,7 @@ public class ChatPanel extends JPanel {
         persistedConversationId = conversationId;
         boolean conversationChanged = !Objects.equals(this.activeConversationId, conversationId);
         if (conversationChanged) {
+            agentApproval.dismiss();
             clearVisibleFailedDraft();
             visibleFailedRecovery = null;
         }
@@ -6030,6 +6307,12 @@ public class ChatPanel extends JPanel {
             return;
         }
 
+        if (session.timeline != null) {
+            timelineText.clear();
+            timelineActivities.clear();
+            renderAgentTurn(session, history.size(), false);
+            return;
+        }
         boolean attachedContent = false;
         String assistantThinking;
         synchronized (session.thinking) {
@@ -6221,7 +6504,7 @@ public class ChatPanel extends JPanel {
     }
 
     public boolean canClearChat() {
-        return !shutdownInProgress
+        return !isAgentic() && !shutdownInProgress
                 && !history.isEmpty()
                 && !isVisibleConversationBusy()
                 && inputBar.isEnabled()
@@ -6296,9 +6579,9 @@ public class ChatPanel extends JPanel {
         persistedConversationId = conversationId;
         requestedWebSearch = staged.webSearchEnabled();
         inputBar.setAgentProjectRoot(staged.agentProjectRoot());
-        inputBar.setAgentModeEnabled(staged.agentModeEnabled());
+        inputBar.setAgentModeEnabled(modeBar == null && staged.agentModeEnabled());
         stagedRuntimeLoad = null;
-        if (staged.agentCorrectionRequired()) {
+        if (staged.agentCorrectionRequired() && !isAgentic()) {
             emitAgentSettingsEvent();
         }
 
@@ -6609,7 +6892,11 @@ public class ChatPanel extends JPanel {
         synchronized (session.webSearchActivity) {
             assistantWebSearch = session.webSearchActivity.toString();
         }
-        List<AgentToolActivityMeta> agentToolActivities = snapshotAgentToolActivities(session);
+        if (session.timeline != null) {
+            session.timeline.finish(session.cancelled.get() ? "CANCELLED" : "INTERRUPTED");
+        }
+        List<AgentToolActivityMeta> agentToolActivities = session.timeline == null
+                ? snapshotAgentToolActivities(session) : session.timeline.snapshot();
         List<CitationRef> citations = snapshotCitations(session);
         if (session.cancelled.get()) {
             citations = AssistantSourceFormatter.citationsValidForPartialResponse(assistantText, citations);
@@ -6633,7 +6920,7 @@ public class ChatPanel extends JPanel {
                 || assistantParts.stream().anyMatch(part -> !(part instanceof TextPart))
                 || hasVisibleThinkingContent(assistantThinking)
                 || StringUtils.isNotBlank(assistantWebSearch)
-                || hasVisibleAgentToolActivity(session);
+                || !agentToolActivities.isEmpty() || hasVisibleAgentToolActivity(session);
         if (!hasContent || !session.persisted.compareAndSet(false, true)) {
             return null;
         }
@@ -6681,7 +6968,9 @@ public class ChatPanel extends JPanel {
         history.add(assistantMessage);
         refreshModelSelectorConversationState();
         int assistantMessageIndex = history.size() - 1;
-        if (currentAssistantBubble == null) {
+        if (session.timeline != null) {
+            renderAgentTurn(session, assistantMessageIndex, true);
+        } else if (currentAssistantBubble == null) {
             if (hasVisibleAssistantMessageContent(assistantMessage)) {
                 addBubble(createMessageView(Role.ASSISTANT), assistantMessage, Role.ASSISTANT, assistantMessageIndex);
             }
@@ -6908,6 +7197,7 @@ public class ChatPanel extends JPanel {
     }
 
     private void cancelStreaming(boolean markAsCancelled) {
+        agentApproval.dismiss();
         SendJob preparingJob = visiblePreparingJob();
         if (preparingJob != null) {
             if (preparingJob.durableUserMessageSubmissionStarted
@@ -7166,6 +7456,9 @@ public class ChatPanel extends JPanel {
         boolean showingStreaming = !showingPreparing && visibleStreamingSession() != null;
         boolean indicatorVisible = showingPreparing || showingStreaming;
 
+        if (modeBar != null) {
+            modeBar.updateEnabled();
+        }
         setVisibleStreaming(indicatorVisible);
         inputBar.setCancelGenerationVisible(indicatorVisible);
         updateClearChatButtonVisibility();
@@ -7246,7 +7539,8 @@ public class ChatPanel extends JPanel {
             boolean agentModeEnabled,
             Path agentProjectRoot,
             boolean webSearchEnabled,
-            boolean visibleConversation
+            boolean visibleConversation,
+            String agentId
     ) {
         @Override
         public String toString() {

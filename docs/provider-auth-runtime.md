@@ -103,7 +103,7 @@ Runtime behavior:
 - Remote model listing uses the OpenAI-compatible `/v1/models` endpoint.
 - Chat4J keeps that remote catalog in `<app-cache>/cache/OpenAI_Codex.txt`. When `~/.codex/models_cache.json` contains a valid catalog, its visible models replace the remote and built-in lists in both selectors; hidden and omitted models are not reintroduced by fallback lists.
 - Local Codex visibility changes are refreshed without persisting local-only model IDs into Chat4J's remote catalog cache. Chat4J does not reject the local catalog based on its `fetched_at` value. Failed reads retain the last successfully loaded snapshot; before one is available, remote and built-in models provide fallback choices.
-- Agent Mode chooses the Codex CLI-first adapter path for OpenAI Codex to avoid noisy HTTP tool-calling fallback warnings.
+- [Agentic](agent-mode.md) uses the installed Codex app server and its own sign-in, independently of the OpenAI Codex chat provider.
 
 Troubleshooting:
 

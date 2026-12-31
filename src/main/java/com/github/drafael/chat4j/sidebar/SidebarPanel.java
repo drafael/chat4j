@@ -1158,7 +1158,8 @@ public class SidebarPanel extends JPanel {
                 record.provider(),
                 record.model(),
                 record.isFavorite(),
-                record.updatedAt()
+                record.updatedAt(),
+                record.agentId() != null
         );
     }
 
@@ -1573,7 +1574,7 @@ public class SidebarPanel extends JPanel {
     }
 
     private static Icon providerIcon(String providerName) {
-        String iconPath = PROVIDER_ICON_PATHS.get(providerName);
+        String iconPath = "Agentic".equals(providerName) ? "/icons/input/agent.svg" : PROVIDER_ICON_PATHS.get(providerName);
         if (StringUtils.isBlank(iconPath)) {
             return null;
         }
@@ -1826,7 +1827,11 @@ public class SidebarPanel extends JPanel {
                 Fonts.apply(label, Font.PLAIN, Fonts.SIZE_BODY);
                 label.setIcon(streamingConversationIds.contains(conversation.id())
                         ? loadingIcon
-                        : providerIcon(conversation.provider()));
+                        : providerIcon(conversation.agentic() ? "Agentic" : conversation.provider()));
+                if (conversation.agentic()) {
+                    label.setText(conversation.provider() + " · " + conversation.title());
+                }
+                label.getAccessibleContext().setAccessibleName(conversation.agentic() ? "Agentic · " + label.getText() : null);
                 label.setIconTextGap(8);
 
                 if (isSelected) {

@@ -242,8 +242,15 @@ class ConversationMessageJsonCodec {
         node.put("invocationId", value.invocationId());
         node.put("toolName", value.toolName());
         node.put("status", value.status());
-        node.put("argumentsSummary", value.argumentsSummary());
-        node.put("message", value.message());
+        if (value.textOffset() < 0) {
+            node.put("argumentsSummary", value.argumentsSummary());
+            node.put("message", value.message());
+        } else {
+            node.put("textOffset", value.textOffset());
+            node.put("parentId", value.parentId());
+            node.put("kind", value.kind());
+            node.put("durationMs", value.durationMs());
+        }
         return node;
     }
 
@@ -396,7 +403,11 @@ class ConversationMessageJsonCodec {
                     activityNode.path("toolName").asText("unknown"),
                     activityNode.path("status").asText("STARTED"),
                     activityNode.path("argumentsSummary").asText(""),
-                    activityNode.path("message").asText("")
+                    activityNode.path("message").asText(""),
+                    activityNode.path("textOffset").asInt(-1),
+                    activityNode.path("parentId").asText(""),
+                    activityNode.path("kind").asText(""),
+                    activityNode.path("durationMs").asLong(-1)
             ));
         });
         return List.copyOf(activities);

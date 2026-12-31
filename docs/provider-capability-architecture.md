@@ -66,7 +66,7 @@ This document describes the provider architecture under `src/main/java/com/githu
 
 Provider registries remain provider-neutral. Provider-specific capability evidence belongs at the resolver or protocol-client boundary. Hosted Together uses exact, case-sensitive dated model sets before generic probes and hints. Custom Together base URLs remain text-only and do not inherit hosted capability, reasoning, response-schema, or HTTP-status semantics.
 
-Ordinary OpenAI-compatible chat streams through `OpenAiChatCompletionClient`. Agent Mode tool turns use the separate non-streaming `OpenAiToolAgentAdapter`; support proven on one transport does not establish support on the other.
+Ordinary OpenAI-compatible chat streams through `OpenAiChatCompletionClient`. The legacy `OpenAiToolAgentAdapter` is not used for new tasks. [Agentic](agent-mode.md) uses installed agents independently of provider capabilities.
 
 Together reasoning levels are intentionally lossy because provider models expose different controls. Binary hybrid models map every non-Off level to enabled; GPT-OSS maps High and Extra High to `high`; Nemotron maps Low and Medium to its medium-effort flag and higher levels to the provider default; and the reviewed DeepSeek/GLM models map enabled levels to `high`, except Extra High maps to `max`. Together documents `high`/`max` for those models but does not define a stable semantic equivalence to Chat4J's High and Extra High labels, so the mapping is a product policy rather than a claim of identical reasoning depth.
 

@@ -25,6 +25,7 @@ import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -62,6 +63,10 @@ public final class TranscriptEntryRenderer {
     }
 
     private String renderEntrySafely(ConversationEntry entry, TranscriptRenderSnapshot snapshot) {
+        if (entry.agentActivityId() != null) {
+            // Bypass Markdown, links, diagrams and the rich-content fallback in both render modes.
+            return renderActivityEntry(entry, escapeHtml(entry.text()));
+        }
         try {
             return renderEntry(entry, snapshot);
         } catch (Exception e) {
@@ -116,12 +121,15 @@ public final class TranscriptEntryRenderer {
         String body = document.body() == null ? escapeHtml(entry.text()) : document.body().html();
         String roleClass = entry.role() == Role.USER ? "user" : "assistant";
         String attachments = renderAttachmentStripHtml(entry.attachments());
-        String editAction = entry.role() == Role.USER
+        String editAction = entry.agentMessageText() == null && entry.role() == Role.USER
                 ? renderEditAction(entry.messageIndex())
                 : "";
         String readAloudAction = shouldRenderReadAloudAction(entry, snapshot)
                 ? renderReadAloudAction(entry, snapshot)
                 : "";
+        String regenerateAction = entry.agentMessageText() != null ? "" : """
+                    <button class="message-action-button" title="%s" data-action="regenerate" data-message-index="%d"><span class="icon regenerate" aria-hidden="true"></span></button>
+                """.formatted(entry.role() == Role.USER ? "Regenerate response" : "Regenerate this response", entry.messageIndex());
         String actions = entry.messageIndex() < 0
                 ? ""
                 : """
@@ -129,15 +137,14 @@ public final class TranscriptEntryRenderer {
                     <button class="message-action-button" title="Copy message" data-action="copy" data-message-index="%d"><span class="icon copy" aria-hidden="true"></span></button>
                     %s
                     %s
-                    <button class="message-action-button" title="%s" data-action="regenerate" data-message-index="%d"><span class="icon regenerate" aria-hidden="true"></span></button>
+                    %s
                   </div>
                 """.formatted(
                         entry.messageIndex(),
                         entry.messageIndex(),
                         editAction,
                         readAloudAction,
-                        entry.role() == Role.USER ? "Regenerate response" : "Regenerate this response",
-                        entry.messageIndex()
+                        regenerateAction
                 );
         return """
                 <section class="row %s" data-message-index="%d">
@@ -169,18 +176,35 @@ public final class TranscriptEntryRenderer {
     }
 
     private static String renderActivityEntry(ConversationEntry entry, String activityBody) {
-        String content = StringUtils.isBlank(entry.text())
-                ? ""
-                : "<div class=\"activity-content\"><div class=\"message assistant\">%s</div></div>".formatted(activityBody);
+        String rowAttributes = "";
         String openAttribute = entry.collapsed() ? "" : " open";
+        String content;
+        if (entry.agentActivityId() != null) {
+            rowAttributes = " data-agent-activity-id=\"%s\"".formatted(escapeHtmlAttribute(entry.agentActivityId()));
+            if (StringUtils.isBlank(entry.text())) {
+                return """
+                        <section class="row activity"%s>
+                          <span class="activity-title">%s</span>
+                        </section>
+                        """.formatted(rowAttributes, escapeHtml(entry.title()));
+            }
+            if (!entry.collapsed()) {
+                openAttribute += " data-default-open";
+            }
+            content = "<div class=\"activity-content agent-detail\">%s</div>".formatted(activityBody);
+        } else {
+            content = StringUtils.isBlank(entry.text())
+                    ? ""
+                    : "<div class=\"activity-content\"><div class=\"message assistant\">%s</div></div>".formatted(activityBody);
+        }
         return """
-                <section class="row activity">
+                <section class="row activity"%s>
                   <details class="activity-box"%s>
                     <summary><span class="activity-title">%s</span><span class="activity-chevron" aria-hidden="true"></span><button type="button" class="activity-copy-button" title="Copy activity" aria-label="Copy activity" data-action="copy-activity"><span class="icon copy" aria-hidden="true"></span></button></summary>
                     %s
                   </details>
                 </section>
-                """.formatted(openAttribute, escapeHtml(entry.title()), content);
+                """.formatted(rowAttributes, openAttribute, escapeHtml(entry.title()), content);
     }
 
     public static String renderAttachmentStripHtml(List<ConversationAttachment> attachments) {
@@ -194,7 +218,7 @@ public final class TranscriptEntryRenderer {
                 """.formatted(
                 active ? "Stop" : "Read aloud",
                 entry.messageIndex(),
-                TranscriptReadAloudToken.create(entry.messageIndex(), entry.text()),
+                TranscriptReadAloudToken.create(entry.messageIndex(), Objects.requireNonNullElse(entry.agentMessageText(), entry.text())),
                 active ? "true" : "false",
                 active ? "player-stop" : "read-aloud"
         );

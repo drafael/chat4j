@@ -91,19 +91,17 @@ public final class TranscriptResources {
     public static String resolveTemplate(String template, Map<String, String> values) {
         String source = StringUtils.defaultString(template);
         Matcher tokens = TEMPLATE_TOKEN_PATTERN.matcher(source);
+        // Scan the template only: an activity may literally contain e.g. {{asset-tags}}.
+        StringBuilder resolved = new StringBuilder();
         while (tokens.find()) {
             String token = tokens.group();
             String key = token.substring(2, token.length() - 2);
             if (!values.containsKey(key)) {
                 throw new IllegalStateException("Unresolved transcript template token: %s".formatted(token));
             }
+            tokens.appendReplacement(resolved, Matcher.quoteReplacement(StringUtils.defaultString(values.get(key))));
         }
-
-        String resolved = source;
-        for (Map.Entry<String, String> entry : values.entrySet()) {
-            resolved = resolved.replace("{{%s}}".formatted(entry.getKey()), StringUtils.defaultString(entry.getValue()));
-        }
-        return resolved;
+        return tokens.appendTail(resolved).toString();
     }
 
     private static String fontDataUri(String path) {

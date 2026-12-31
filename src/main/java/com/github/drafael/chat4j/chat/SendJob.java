@@ -20,7 +20,7 @@ final class SendJob {
     int userMessageOrdinal;
     int assistantMessageOrdinal;
     boolean createsConversation;
-    final SendRuntimeSnapshot runtime;
+    final ExecutionTarget runtime;
     volatile String apiKey;
     volatile ProviderService provider;
     volatile boolean providerAdmitted;
@@ -63,7 +63,7 @@ final class SendJob {
     SendJob(
             long jobId,
             UUID conversationId,
-            SendRuntimeSnapshot runtime,
+            ExecutionTarget runtime,
             List<Message> historySnapshot,
             ReasoningLevel reasoningLevel,
             boolean requestedWebSearch,
@@ -83,13 +83,17 @@ final class SendJob {
         this.apiKey = null;
         this.provider = null;
         this.historySnapshot = List.copyOf(historySnapshot);
-        this.reasoningLevel = reasoningLevel == null ? ReasoningLevel.OFF : reasoningLevel;
-        this.requestedWebSearch = requestedWebSearch;
-        this.webSearchEnabled = runtime.webSearchOutcome().required()
-                || runtime.webSearchOutcome().optional() && requestedWebSearch;
-        this.agentModeEnabled = agentModeEnabled;
-        this.agentProjectRoot = agentProjectRoot;
+        this.reasoningLevel = runtime instanceof ExecutionTarget.Agent || reasoningLevel == null ? ReasoningLevel.OFF : reasoningLevel;
+        this.requestedWebSearch = runtime instanceof SendRuntimeSnapshot && requestedWebSearch;
+        this.webSearchEnabled = runtime instanceof SendRuntimeSnapshot chat
+                && (chat.webSearchOutcome().required() || chat.webSearchOutcome().optional() && requestedWebSearch);
+        this.agentModeEnabled = runtime instanceof ExecutionTarget.Agent || agentModeEnabled;
+        this.agentProjectRoot = runtime instanceof ExecutionTarget.Agent agent ? agent.workspace() : agentProjectRoot;
         this.agentSystemPromptAppend = StringUtils.defaultString(agentSystemPromptAppend);
+    }
+
+    SendRuntimeSnapshot chatRuntime() {
+        return (SendRuntimeSnapshot) runtime;
     }
 
     private SendJob(long jobId, SendJob source) {

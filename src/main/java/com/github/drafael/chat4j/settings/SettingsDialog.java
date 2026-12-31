@@ -295,7 +295,7 @@ public class SettingsDialog extends JDialog {
                 ),
                 new SettingsSection(
                         "agent-mode",
-                        "Agent Mode",
+                        "Agents",
                         "/icons/input/agent.svg",
                         new AgentModePanel(settingsRepo)
                 )

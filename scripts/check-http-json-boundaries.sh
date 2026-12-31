@@ -42,6 +42,11 @@ check_import "ObjectMapper" "com.fasterxml.jackson.databind.ObjectMapper" \
   src/main/java/com/github/drafael/chat4j/settings/McpJsonImporter.java
 
 check_import "JsonNode" "com.fasterxml.jackson.databind.JsonNode" \
+  src/main/java/com/github/drafael/chat4j/chat/agent/external/AcpActivity.java \
+  src/main/java/com/github/drafael/chat4j/chat/agent/external/AcpConnection.java \
+  src/main/java/com/github/drafael/chat4j/chat/agent/external/AgentProcess.java \
+  src/main/java/com/github/drafael/chat4j/chat/agent/external/CodexConnection.java \
+  src/main/java/com/github/drafael/chat4j/chat/agent/external/PiConnection.java \
   src/main/java/com/github/drafael/chat4j/persistence/conversation/ConversationMessageJsonCodec.java \
   src/main/java/com/github/drafael/chat4j/provider/capability/models/impl/ProviderModelInfoParser.java \
   src/main/java/com/github/drafael/chat4j/provider/support/ProviderCapabilityJsonParser.java \

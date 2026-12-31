@@ -17,8 +17,10 @@ import java.net.URL;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import javax.swing.*;
+import javax.swing.text.DefaultCaret;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Validate;
 
 public class ActivityBubble extends JPanel {
 
@@ -30,6 +32,11 @@ public class ActivityBubble extends JPanel {
     private static final int TOGGLE_BUTTON_SIZE = 18;
     private static final Pattern HTML_STYLE_BLOCK_PATTERN = Pattern.compile("(?is)<style.*?</style>");
     private static final Pattern HTML_TAG_PATTERN = Pattern.compile("(?s)<[^>]+>");
+    // A completed parent can still report a child failure or permission request in its title.
+    private static final Pattern AGENT_NEEDS_ATTENTION = Pattern.compile(
+            "^(?:✗|(?:Failed|Awaiting approval)\\b)|(?:^|[·,] )(?:✗ Failed|\\? Awaiting approval)\\b",
+            Pattern.CASE_INSENSITIVE
+    );
 
     private final StringBuilder fullText = new StringBuilder();
     private final JButton foldButton;
@@ -41,6 +48,9 @@ public class ActivityBubble extends JPanel {
     private final ChatMessageView renderedBubble;
     private final Timer collapseDebounceTimer;
 
+    private String agentActivityId;
+    private JTextArea agentDetail;
+    private Boolean agentCollapsedOverride;
     private Boolean pendingCollapsedState;
     private boolean copyButtonHovered;
     private boolean copyButtonCheckFeedbackActive;
@@ -171,8 +181,7 @@ public class ActivityBubble extends JPanel {
 
         collapseDebounceTimer = new Timer(COLLAPSE_DEBOUNCE_MS, e -> {
             if (pendingCollapsedState != null) {
-                applyCollapsedState(pendingCollapsedState);
-                pendingCollapsedState = null;
+                setCollapsed(pendingCollapsedState);
             }
         });
         collapseDebounceTimer.setRepeats(false);
@@ -189,6 +198,52 @@ public class ActivityBubble extends JPanel {
         updateColors();
         this.collapsed = !defaultCollapsed;
         setCollapsed(defaultCollapsed);
+    }
+
+    public String getAgentActivityId() {
+        return agentActivityId;
+    }
+
+    public void setAgentActivity(String id, String title, String detail) {
+        Validate.notBlank(id, "Agent activity id must not be blank");
+        if (agentDetail == null) {
+            installAgentDetail();
+        }
+        if (!id.equals(agentActivityId)) {
+            agentActivityId = id;
+            agentCollapsedOverride = null;
+            pendingCollapsedState = null;
+        }
+        boolean hasDetail = StringUtils.isNotBlank(detail);
+        setCollapsible(hasDetail);
+        copyButtonSlot.setVisible(hasDetail);
+        setTitle(StringUtils.defaultIfBlank(title, "Agent activity"));
+        boolean defaultCollapsed = !AGENT_NEEDS_ATTENTION.matcher(getTitleText()).find();
+        applyCollapsedState(agentCollapsedOverride != null ? agentCollapsedOverride : defaultCollapsed);
+        setText(detail);
+    }
+
+    private void installAgentDetail() {
+        // Neither the title nor the output may reach Swing's HTML or Markdown renderer.
+        titleLabel.putClientProperty("html.disable", true);
+        contentPanel.remove(renderedBubble.component());
+        agentDetail = new JTextArea();
+        agentDetail.setEditable(false);
+        agentDetail.setOpaque(false);
+        agentDetail.setLineWrap(true);
+        agentDetail.setBorder(BorderFactory.createEmptyBorder());
+        if (agentDetail.getCaret() instanceof DefaultCaret caret) {
+            caret.setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+        }
+        agentDetail.getAccessibleContext().setAccessibleName("Agent activity details");
+        updateAgentDetailFont();
+        contentPanel.add(agentDetail, BorderLayout.CENTER);
+    }
+
+    private void updateAgentDetailFont() {
+        Font mono = UIManager.getFont("monospaced.font");
+        int size = Fonts.scale(Fonts.SIZE_SMALL);
+        agentDetail.setFont(mono == null ? new Font(Font.MONOSPACED, Font.PLAIN, size) : mono.deriveFont((float) size));
     }
 
     public void appendText(String token) {
@@ -260,6 +315,9 @@ public class ActivityBubble extends JPanel {
     }
 
     public void setCollapsed(boolean collapsed) {
+        if (agentActivityId != null) {
+            agentCollapsedOverride = collapsed;
+        }
         pendingCollapsedState = null;
         if (collapseDebounceTimer.isRunning()) {
             collapseDebounceTimer.stop();
@@ -339,6 +397,9 @@ public class ActivityBubble extends JPanel {
     @Override
     public void updateUI() {
         super.updateUI();
+        if (agentDetail != null) {
+            updateAgentDetailFont();
+        }
         if (titleLabel != null) {
             setBorder(BorderFactory.createEmptyBorder(
                     BUBBLE_INSETS.top,
@@ -375,15 +436,29 @@ public class ActivityBubble extends JPanel {
             return;
         }
 
-        renderedBubble.setRenderMode(resolveRenderMode());
-        renderedBubble.setText(fullText.toString());
-
-        if (!streaming) {
-            scheduleRenderValidation();
+        if (agentDetail != null) {
+            refreshAgentDetail();
+        } else {
+            renderedBubble.setRenderMode(resolveRenderMode());
+            renderedBubble.setText(fullText.toString());
+            if (!streaming) {
+                scheduleRenderValidation();
+            }
         }
 
         revalidate();
         repaint();
+    }
+
+    private void refreshAgentDetail() {
+        String previous = agentDetail.getText();
+        String detail = fullText.toString();
+        if (detail.startsWith(previous)) {
+            agentDetail.append(detail.substring(previous.length()));
+        } else {
+            agentDetail.setText(detail);
+            agentDetail.setCaretPosition(0);
+        }
     }
 
     private RenderMode resolveRenderMode() {
@@ -401,7 +476,8 @@ public class ActivityBubble extends JPanel {
         renderValidationScheduled = true;
         SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
             renderValidationScheduled = false;
-            if (disposed || streaming || renderMode != RenderMode.PREVIEW || !hasVisibleThinkingText(fullText.toString())) {
+            if (disposed || agentDetail != null || streaming || renderMode != RenderMode.PREVIEW
+                    || !hasVisibleThinkingText(fullText.toString())) {
                 return;
             }
 

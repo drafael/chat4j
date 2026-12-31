@@ -488,6 +488,42 @@
     window.addEventListener("resize", updateCustomScrollbar);
     setTimeout(updateCustomScrollbar, 0);
   }
+  window.chat4jRestoreAgentActivities = function (current, next) {
+    var selector = ".row.activity[data-agent-activity-id]";
+    var previous = new Map();
+    var focusTarget = null;
+    current.querySelectorAll(selector).forEach(function (row) {
+      previous.set(row.getAttribute("data-agent-activity-id"), row);
+    });
+    next.querySelectorAll(selector).forEach(function (row) {
+      var oldRow = previous.get(row.getAttribute("data-agent-activity-id"));
+      if (!oldRow) {
+        return;
+      }
+      var oldBox = oldRow.querySelector("details");
+      var box = row.querySelector("details");
+      // Only carry manual choices. An untouched row must follow new status defaults.
+      var expanded = oldRow._chat4jExpanded;
+      if (
+        oldBox &&
+        (expanded !== undefined || oldBox.open !== oldBox.hasAttribute("data-default-open"))
+      ) {
+        expanded = oldBox.open;
+      }
+      if (expanded !== undefined) {
+        row._chat4jExpanded = expanded;
+        if (box) {
+          box.open = expanded;
+        }
+      }
+      if (box && oldRow.contains(document.activeElement)) {
+        focusTarget = box.querySelector(
+          document.activeElement.tagName === "BUTTON" ? "button" : "summary",
+        );
+      }
+    });
+    return focusTarget;
+  };
   window.chat4jInstallTranscriptActions = function () {
     hideTranscriptMenu();
     if (window.chat4jRenderEnhancements) {

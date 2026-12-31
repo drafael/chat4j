@@ -73,6 +73,32 @@ class InputBarAttachmentAsyncTest {
     }
 
     @Test
+    @DisplayName("Changing to Agentic invalidates a pending file selection even if Chat returns immediately")
+    void setExternalMode_whenAttachmentSelectionIsPending_preventsLateApply(@TempDir Path tempDir) throws Exception {
+        Path markdown = Files.writeString(tempDir.resolve("late.md"), "# hello");
+        var applied = new CountDownLatch(1);
+        InputBar subject = callOnEdt(InputBar::new);
+        try {
+            runOnEdt(() -> {
+                subject.setAttachmentSelectionAppliedListenerForTests(applied::countDown);
+                subject.setText("draft");
+                invokeAddAttachments(subject, List.of(markdown));
+                // Both switches precede the queued EDT callback, even if metadata is already prepared.
+                subject.setExternalMode(true, false, null, null);
+                subject.setExternalMode(false, false, null, null);
+            });
+            assertThat(applied.await(2, TimeUnit.SECONDS)).isTrue();
+
+            ComposerState state = callOnEdt(subject::getComposerState);
+            assertThat(state.attachments()).isEmpty();
+            assertThat(state.text()).isEqualTo("draft");
+        } finally {
+            runOnEdt(subject::removeNotify);
+            runOnEdt(() -> {});
+        }
+    }
+
+    @Test
     @DisplayName("Clearing the composer invalidates an in-flight attachment selection")
     void clear_whenAttachmentSelectionIsPending_preventsLateApply(@TempDir Path tempDir) throws Exception {
         Path markdown = Files.writeString(tempDir.resolve("late.md"), "# hello");

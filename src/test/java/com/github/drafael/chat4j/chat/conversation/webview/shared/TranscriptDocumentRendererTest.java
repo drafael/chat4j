@@ -15,6 +15,8 @@ import org.jsoup.Jsoup;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import javax.imageio.ImageIO;
 import java.awt.Color;
@@ -119,6 +121,23 @@ class TranscriptDocumentRendererTest {
     }
 
     @Test
+    @DisplayName("Agentic transcript messages allow copying but never offer edits or regeneration")
+    void renderDocument_agentMessages_omitsHistoryMutations() {
+        var entries = List.of(
+                ConversationEntry.message(Role.USER, "Task", 0, List.of(), List.of(), MessageMeta.empty(), "Task"),
+                ConversationEntry.message(Role.ASSISTANT, "First", 1, List.of(), List.of(), MessageMeta.empty(), "FirstSecond"),
+                ConversationEntry.agentActivity("call", "Read", "detail", true),
+                ConversationEntry.message(Role.ASSISTANT, "Second", 1, List.of(), List.of(), MessageMeta.empty(), "FirstSecond")
+        );
+        var snapshot = TranscriptRenderSupport.snapshot(entries, RenderMode.PREVIEW, false, false);
+        var subject = new TranscriptEntryRenderer();
+        var document = Jsoup.parse(subject.renderEntriesHtml(snapshot));
+
+        assertThat(document.select(".message-actions button").eachAttr("data-action")).containsExactly("copy", "copy", "copy");
+        assertThat(document.select(".message.assistant").eachText()).containsExactly("First", "Second");
+    }
+
+    @Test
     @DisplayName("User skill markers render as input-style name chips without remove controls")
     void renderDocument_whenUserMessageHasActiveSkills_rendersNamesInsideChips() {
         MessageMeta meta = new MessageMeta(List.of("unslop", "debug-error"), false, "");
@@ -179,6 +198,58 @@ class TranscriptDocumentRendererTest {
         assertThat(message.select(".skill-chip").eachText()).containsExactly("unslop");
         assertThat(message.selectFirst("pre").wholeText()).isEqualTo("**Improve** this response");
         assertThat(message.text()).doesNotContain("[SKILL]", "SKILL unslop");
+    }
+
+    @ParameterizedTest
+    @EnumSource(RenderMode.class)
+    @DisplayName("Agent activity IDs, titles and details cannot create markup or trigger rich message enhancements")
+    void renderEntriesHtml_whenAgentOutputContainsMarkup_rendersOnlyLiteralText(RenderMode mode) {
+        String id = "1\" onclick=\"run()\" data-x=\"<&";
+        String title = "Failed · <img src='file:///test'>";
+        String detail = """
+                </div><script>run()</script><button data-action="approve">Approve</button>
+                [open](https://example.test) & <svg onload='run()'></svg>
+                ```javascript
+                window.alert(1);
+                ```
+                ```mermaid
+                graph TD; A-->B
+                ```""";
+        var subject = new TranscriptEntryRenderer();
+        var entry = ConversationEntry.agentActivity(id, title, detail, false);
+        var snapshot = TranscriptRenderSnapshot.builder()
+                .entries(List.of(entry))
+                .renderMode(mode)
+                .build();
+
+        var document = Jsoup.parseBodyFragment(subject.renderEntriesHtml(snapshot));
+        var row = document.selectFirst(".row.activity");
+
+        assertThat(row.attr("data-agent-activity-id")).isEqualTo(id);
+        assertThat(row.selectFirst(".activity-title").text()).isEqualTo(title);
+        assertThat(row.select("details[open][data-default-open] button[data-action=copy-activity]")).hasSize(1);
+        assertThat(row.selectFirst(".activity-content.agent-detail").wholeText()).isEqualTo(detail);
+        assertThat(document.select("script, img, svg, a, table, [onclick], [data-action=approve], .message")).isEmpty();
+        assertThat(entry.toString()).doesNotContain(id, detail);
+    }
+
+    @Test
+    @DisplayName("Empty agent rows are title-only; details of other invocations start folded")
+    void renderEntriesHtml_whenAgentDetailIsBlank_omitsDisclosureAndCopyControls() {
+        var subject = new TranscriptEntryRenderer();
+        var snapshot = TranscriptRenderSnapshot.builder()
+                .entries(List.of(
+                        ConversationEntry.agentActivity("a", "Read <file>", " \n", false),
+                        ConversationEntry.agentActivity("b", "Read <file>", "contents", true)
+                ))
+                .build();
+
+        var rows = Jsoup.parseBodyFragment(subject.renderEntriesHtml(snapshot)).select(".row.activity");
+
+        assertThat(rows.eachAttr("data-agent-activity-id")).containsExactly("a", "b");
+        assertThat(rows.getFirst().text()).isEqualTo("Read <file>");
+        assertThat(rows.getFirst().select("details, button, .activity-chevron, .activity-content")).isEmpty();
+        assertThat(rows.getLast().select("details:not([open]) .activity-content")).hasSize(1);
     }
 
     @Test

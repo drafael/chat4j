@@ -1,13 +1,16 @@
 package com.github.drafael.chat4j.chat.ui;
 
 import com.github.drafael.chat4j.chat.message.MessageBubble;
+import com.github.drafael.chat4j.chat.render.RenderMode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.plaf.basic.BasicHTML;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
@@ -20,6 +23,92 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ActivityBubbleTest {
+
+    @Test
+    @DisplayName("External titles and activity details stay plain text across render modes")
+    void setAgentActivity_whenOutputContainsMarkup_keepsLiteralText() throws Exception {
+        runOnEdt(() -> {
+            var subject = new ActivityBubble();
+            try {
+                String title = "<html><b>Read</b>";
+                String detail = "<script>run()</script>\n```mermaid\ngraph TD; A-->B\n```";
+                assertThat(subject.getAgentActivityId()).isNull();
+
+                subject.setAgentActivity("turn-1:read", title, detail);
+                subject.setCollapsed(false);
+                subject.setRenderMode(RenderMode.MARKDOWN);
+                subject.setRenderMode(RenderMode.PREVIEW);
+
+                var label = findComponents(subject, JLabel.class).getFirst();
+                var output = findComponents(subject, JTextArea.class).getFirst();
+                assertThat(subject.getAgentActivityId()).isEqualTo("turn-1:read");
+                assertThat(label.getText()).isEqualTo(title);
+                assertThat(label.getClientProperty(BasicHTML.propertyKey)).isNull();
+                assertThat(output.isEditable()).isFalse();
+                assertThat(output.getText()).isEqualTo(detail);
+                assertThat(findComponents(subject, MessageBubble.class)).isEmpty();
+            } finally {
+                subject.dispose();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("Only activities with details can expand and manual choices survive updates to the same invocation")
+    void setAgentActivity_whenDetailArrives_preservesManualExpansionPerId() throws Exception {
+        runOnEdt(() -> {
+            var subject = new ActivityBubble();
+            try {
+                subject.setAgentActivity("first", "Running · Search", "  ");
+                assertThat(subject.isCollapsed()).isTrue();
+                var fold = findComponents(subject, JButton.class).stream()
+                        .filter(button -> "▸".equals(button.getText()))
+                        .findFirst()
+                        .orElseThrow();
+                assertThat(fold.isVisible()).isFalse();
+
+                subject.setAgentActivity("first", "Running · Search", "one");
+                assertThat(fold.isVisible()).isTrue();
+                assertThat(subject.isCollapsed()).isTrue();
+                subject.setCollapsed(false);
+                var output = findComponents(subject, JTextArea.class).getFirst();
+                output.selectAll();
+                subject.setAgentActivity("first", "Completed · Search", "one\ntwo");
+                assertThat(output.getSelectedText()).isEqualTo("one");
+                assertThat(subject.isCollapsed()).isFalse();
+                assertThat(subject.getFullText()).isEqualTo("one\ntwo");
+
+                subject.setAgentActivity("second", "Running · Search", "one");
+                assertThat(subject.isCollapsed()).isTrue();
+            } finally {
+                subject.dispose();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("Failures and pending decisions open by default until the user folds the activity")
+    void setAgentActivity_whenStatusChanges_followsStatusUnlessManuallyFolded() throws Exception {
+        runOnEdt(() -> {
+            var subject = new ActivityBubble();
+            try {
+                subject.setAgentActivity("edit", "? Awaiting approval · Edit", "Review this action");
+                assertThat(subject.isCollapsed()).isFalse();
+                subject.setAgentActivity("edit", "Running · Edit", "Working");
+                assertThat(subject.isCollapsed()).isTrue();
+                subject.setAgentActivity("edit", "Failed · Edit", "Permission denied");
+                assertThat(subject.isCollapsed()).isFalse();
+                subject.setCollapsed(true);
+                subject.setAgentActivity("edit", "✗ Edit", "Permission denied");
+                assertThat(subject.isCollapsed()).isTrue();
+
+                subject.setAgentActivity("parent", "✓ Completed · Script · 2 operations · ✗ Failed", "Child failed");
+                assertThat(subject.isCollapsed()).isFalse();
+            } finally {
+                subject.dispose();
+            }
+        });
+    }
 
     @Test
     @DisplayName("Failed tool cards use the semantic error title color")

@@ -7,7 +7,7 @@ Chat4J's Web Search control applies only to the selected provider, model, and ef
 - **Optional search** shows a directly toggleable Web Search button.
 - **Required search** shows the button selected and locked because the selected transport has no non-searching mode. This includes standalone Perplexity research efforts, Groq Compound, OpenRouter `:online`/namespaced Sonar, and OpenAI `gpt-5-search-api` and search-preview models on their documented endpoints.
 - **Unsupported or unresolved search** hides the button.
-- Agent Mode and effective Web Search are mutually exclusive.
+- Chat4J's Web Search control is available only in Chat. In [Agentic](agent-mode.md), the installed agent manages its own search tools.
 - A native-search failure is reported normally. Chat4J does not retry the request without search.
 - Custom endpoints do not inherit native routes from provider or model names, except standalone Perplexity research because its selected configurations include search.
 

@@ -1,5 +1,10 @@
 package com.github.drafael.chat4j.persistence.conversation;
 
+import com.github.drafael.chat4j.persistence.StoragePaths;
+import com.github.drafael.chat4j.persistence.db.DatabaseBootstrap;
+import com.github.drafael.chat4j.persistence.db.PersistenceDataSourceFactory;
+import com.github.drafael.chat4j.persistence.db.SqlDialects;
+import com.github.drafael.chat4j.persistence.db.StorageBackend;
 import com.github.drafael.chat4j.provider.api.Message;
 import com.github.drafael.chat4j.provider.api.ReasoningLevel;
 import com.github.drafael.chat4j.provider.api.Role;
@@ -25,6 +30,8 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -343,6 +350,70 @@ class ConversationRepositoryTest {
                 assertThat(rows.getString("web_search_option")).isNull();
             }
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(StorageBackend.class)
+    @DisplayName("A saved external conversation accepts only its original agent and session, including on retry")
+    void bindAgentSession_whenConversationIsExternal_preservesFirstBinding(StorageBackend backend, @TempDir Path tempDir)
+            throws Exception {
+        var paths = StoragePaths.ofConfigHome(tempDir);
+        var dataSource = PersistenceDataSourceFactory.create(paths, backend);
+        var dialect = SqlDialects.forBackend(backend);
+        new DatabaseBootstrap(paths, dataSource, dialect).init();
+        var subject = new ConversationRepository(dataSource, paths.attachmentsDirectory(), dialect);
+        UUID id = UUID.randomUUID();
+        var first = new ConversationHistoryEntry(UUID.randomUUID(), 1, Message.user("hello"));
+        var command = agentConversation(id, tempDir, first, "opencode");
+        subject.createConversation(command);
+        var created = subject.loadConversation(id).orElseThrow().conversation();
+        assertThat(created.agentId()).isEqualTo("opencode");
+        assertThat(created.agentSessionId()).isNull();
+        assertThatThrownBy(() -> subject.bindAgentSession(id, "copilot", "wrong-agent"))
+                .isInstanceOf(SQLException.class);
+        assertThatThrownBy(() -> subject.bindAgentSession(id, "opencode", " "))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        String sessionId = " opaque:session/α?key='1' ";
+        subject.bindAgentSession(id, "opencode", sessionId);
+        subject.bindAgentSession(id, "opencode", sessionId);
+        subject.createConversation(command);
+
+        assertThat(subject.isCanonicalCreate(command)).isTrue();
+        assertThatThrownBy(() -> subject.bindAgentSession(id, "opencode", sessionId.trim()))
+                .isInstanceOf(SQLException.class);
+        assertThatThrownBy(() -> subject.bindAgentSession(UUID.randomUUID(), "opencode", sessionId))
+                .isInstanceOf(SQLException.class);
+        assertThatThrownBy(() -> subject.bindAgentSession(id, "copilot", sessionId)).isInstanceOf(SQLException.class);
+        var loaded = subject.loadConversation(id).orElseThrow();
+        var conversation = loaded.conversation();
+        assertThat(conversation.agentModeEnabled()).isTrue();
+        assertThat(conversation.agentProjectRoot()).isEqualTo(tempDir.toAbsolutePath().normalize().toString());
+        assertThat(conversation.agentId()).isEqualTo("opencode");
+        assertThat(conversation.agentSessionId()).isEqualTo(sessionId);
+        assertThat(conversation.toString()).doesNotContain(sessionId);
+        assertThat(loaded.messages()).extracting(ConversationRepository.MessageRecord::id)
+                .containsExactly(first.messageId());
+        assertThat(subject.findAllGroupedByDate().values()).flatExtracting(records -> records)
+                .containsExactly(conversation);
+    }
+
+    @Test
+    @DisplayName("A different or missing agent key cannot acknowledge an external conversation create")
+    void isCanonicalCreate_whenAgentDiffers_rejectsRetry(@TempDir Path tempDir) throws Exception {
+        DataSource dataSource = createDataSource("conversation-repo-external-canonical");
+        createSchema(dataSource);
+        var subject = new ConversationRepository(dataSource);
+        UUID id = UUID.randomUUID();
+        var first = new ConversationHistoryEntry(UUID.randomUUID(), 1, Message.user("hello"));
+        subject.createConversation(agentConversation(id, tempDir, first, "opencode"));
+        var differentAgent = agentConversation(id, tempDir, first, "gemini");
+        var legacy = agentConversation(id, tempDir, first, null);
+
+        assertThat(subject.isCanonicalCreate(differentAgent)).isFalse();
+        assertThat(subject.isCanonicalCreate(legacy)).isFalse();
+        assertThatThrownBy(() -> subject.createConversation(differentAgent)).isInstanceOf(SQLException.class);
+        assertThatThrownBy(() -> subject.createConversation(legacy)).isInstanceOf(SQLException.class);
     }
 
     @Test
@@ -866,6 +937,44 @@ class ConversationRepositoryTest {
         assertThat(updated.agentProjectRoot()).isNull();
     }
 
+    @Test
+    @DisplayName("Legacy settings writes cannot disable or change the workspace of an external conversation")
+    void updateAgentSettings_whenConversationIsExternal_rejectsWorkspaceChanges(@TempDir Path tempDir) throws Exception {
+        DataSource dataSource = createDataSource("conversation-repo-external-workspace");
+        createSchema(dataSource);
+        var subject = new ConversationRepository(dataSource);
+        UUID id = UUID.randomUUID();
+        var first = new ConversationHistoryEntry(UUID.randomUUID(), 1, Message.user("hello"));
+        subject.createConversation(agentConversation(id, tempDir, first, "opencode"));
+
+        subject.updateAgentSettings(id, true, tempDir);
+
+        assertThatThrownBy(() -> subject.updateAgentSettings(id, true, tempDir.resolve("other")))
+                .isInstanceOf(SQLException.class);
+        assertThatThrownBy(() -> subject.updateAgentSettings(id, false, null)).isInstanceOf(SQLException.class);
+        assertThat(subject.hasAgentSettings(id, true, tempDir)).isTrue();
+    }
+
+    private static ConversationRepository.CreateConversationCommand agentConversation(
+            UUID id,
+            Path root,
+            ConversationHistoryEntry first,
+            String agentId
+    ) {
+        return new ConversationRepository.CreateConversationCommand(
+                id,
+                "Workspace",
+                null,
+                null,
+                ReasoningLevel.OFF,
+                true,
+                root,
+                false,
+                first,
+                agentId
+        );
+    }
+
     private static Path createAttachmentFile(Path attachmentRoot, String fileName) throws Exception {
         Path attachmentFile = attachmentRoot.resolve("20260515").resolve(fileName);
         Files.createDirectories(attachmentFile.getParent());
@@ -916,6 +1025,8 @@ class ConversationRepositoryTest {
                         reasoning_level VARCHAR(20) DEFAULT 'off',
                         agent_mode_enabled BOOLEAN DEFAULT FALSE,
                         agent_project_root VARCHAR(1024),
+                        agent_id VARCHAR,
+                        agent_session_id VARCHAR,
                         web_search_enabled BOOLEAN DEFAULT FALSE,
                         web_search_option VARCHAR(80),
                         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

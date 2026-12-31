@@ -13,6 +13,7 @@ import com.github.drafael.chat4j.chat.composer.InputBar;
 import com.github.drafael.chat4j.chat.render.RenderMode;
 import com.github.drafael.chat4j.chat.ui.ActivityBubble;
 import com.github.drafael.chat4j.chat.agent.AgentOrchestrator;
+import com.github.drafael.chat4j.chat.agent.external.AcpScript;
 import com.github.drafael.chat4j.chat.agent.AgentToolActivity;
 import com.github.drafael.chat4j.chat.message.ChatMessageViewFactory;
 import com.github.drafael.chat4j.chat.message.MessageBubble;
@@ -49,6 +50,10 @@ import com.github.drafael.chat4j.persistence.StoragePaths;
 import com.github.drafael.chat4j.persistence.conversation.ConversationHistoryEntry;
 import com.github.drafael.chat4j.persistence.conversation.ConversationPersistenceIndeterminateException;
 import com.github.drafael.chat4j.persistence.conversation.ConversationRepository;
+import com.github.drafael.chat4j.persistence.db.DatabaseBootstrap;
+import com.github.drafael.chat4j.persistence.db.PersistenceDataSourceFactory;
+import com.github.drafael.chat4j.persistence.db.SqlDialects;
+import com.github.drafael.chat4j.persistence.db.StorageBackend;
 import com.github.drafael.chat4j.persistence.model.ModelFavoritesService;
 import com.github.drafael.chat4j.persistence.model.ProviderModelCache;
 import com.github.drafael.chat4j.persistence.model.ProviderModelCacheService;
@@ -3124,7 +3129,7 @@ class ChatPanelTest {
                     .values().iterator().next());
             assertThat(job.requestedWebSearch).isFalse();
             assertThat(job.webSearchEnabled).isTrue();
-            assertThat(job.runtime.webSearchOutcome()).isEqualTo(NativeWebSearchOutcome.REQUIRED);
+            assertThat(job.chatRuntime().webSearchOutcome()).isEqualTo(NativeWebSearchOutcome.REQUIRED);
         } finally {
             releaseAdmission.countDown();
         }
@@ -3816,6 +3821,183 @@ class ChatPanelTest {
                     .containsExactly("SUCCEEDED", "SUCCEEDED");
             return null;
         });
+    }
+
+    @Test
+    @DisplayName("An installed ACP agent handles two turns without a provider and restores ordered redacted activity")
+    void onSend_withoutProvider_usesConversationAgentAndRestoresActivity() throws Exception {
+        var workspace = Files.createDirectory(tempDir.resolve("agent workspace"));
+        var installation = AcpScript.installation(workspace, """
+                ?
+                {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}
+                ?
+                {"jsonrpc":"2.0","id":2,"result":{"sessionId":"local-1"}}
+                ?
+                {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Before"}}}}
+                {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-1","update":{"sessionUpdate":"tool_call","kind":"execute","toolCallId":"cmd","status":"completed","rawInput":{"command":"private-example"}}}}
+                {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After"}}}}
+                {"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}
+                ?
+                {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Second"}}}}
+                {"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}
+                """);
+        var dataSource = PersistenceDataSourceFactory.create(storagePaths, StorageBackend.SQLITE);
+        var dialect = SqlDialects.forBackend(StorageBackend.SQLITE);
+        new DatabaseBootstrap(storagePaths, dataSource, dialect).init();
+        var repository = new ConversationRepository(dataSource, storagePaths.attachmentsDirectory(), dialect);
+        var conversation = mock(ConversationRepository.ConversationRecord.class);
+        when(conversation.agentId()).thenReturn("opencode");
+        when(conversation.agentProjectRoot()).thenReturn(workspace.toString());
+        var user = new CompletableFuture<ChatPanel.UserMessageEvent>();
+        var next = new CompletableFuture<ChatPanel.UserMessageEvent>();
+        CompletableFuture<UUID> created = controlledFuture();
+        CompletableFuture<UUID> appended = controlledFuture();
+        var first = new CompletableFuture<ChatPanel.AssistantMessageEvent>();
+        var second = new CompletableFuture<ChatPanel.AssistantMessageEvent>();
+        runOnEdt(() -> {
+            setField(subject, "providerMap", emptyMap());
+            setField(subject, "installedProviderScope", -1L);
+            subject.installAgentSelector(repository, () -> false, () -> List.of(installation));
+            subject.setOnDurableUserMessageSubmitted(event -> {
+                if (user.complete(event)) {
+                    return created;
+                }
+                next.complete(event);
+                return appended;
+            });
+            subject.setOnDurableAssistantMessageCompleted(event -> {
+                if (!first.complete(event)) {
+                    second.complete(event);
+                }
+                return CompletableFuture.completedFuture(null);
+            });
+        });
+        awaitCondition(5, TimeUnit.SECONDS, () -> callOnEdt(subject::canToggleMode));
+        runOnEdt(() -> {
+            subject.getInputBar().setText("first task");
+            subject.toggleMode();
+            assertThat(subject.isAgentic()).isTrue();
+            assertThat(subject.getInputBar().isSendable()).isFalse();
+            subject.restoreAgentSelection(conversation);
+        });
+        awaitCondition(5, TimeUnit.SECONDS, () -> callOnEdt(() -> subject.getInputBar().isSendable()));
+        invokeOnSend(subject);
+        var saved = user.get(10, TimeUnit.SECONDS);
+        assertThat(saved.agentId()).isEqualTo("opencode");
+        assertThat(saved.message().content()).isEqualTo("first task");
+        assertThat(saved.createsConversation()).isTrue();
+        assertThat(Files.readString(workspace.resolve("requests"))).doesNotContain("session/prompt");
+        repository.createConversation(new ConversationRepository.CreateConversationCommand(
+                saved.conversationId(),
+                "Test task",
+                saved.providerName(),
+                saved.modelId(),
+                saved.reasoningLevel(),
+                saved.agentModeEnabled(),
+                saved.agentProjectRoot(),
+                saved.webSearchEnabled(),
+                new ConversationHistoryEntry(saved.messageId(), saved.ordinal(), saved.message()),
+                saved.agentId()
+        ));
+        created.complete(saved.conversationId());
+        var result = first.get(10, TimeUnit.SECONDS);
+        var answer = result.message();
+        repository.appendMessage(result.conversationId(), new ConversationHistoryEntry(result.messageId(), result.ordinal(), answer));
+        assertThat(answer.content()).isEqualTo("BeforeAfter");
+        assertThat(answer.meta().agentToolActivities()).singleElement().satisfies(activity -> {
+            assertThat(activity.textOffset()).isEqualTo(6);
+            assertThat(activity.toolName()).doesNotContain("private-example");
+        });
+        awaitCondition(5, TimeUnit.SECONDS, () -> callOnEdt(() -> !subject.isStreaming()));
+        runOnEdt(() -> {
+            assertThat(subject.canRegenerateRecentResponse()).isFalse();
+            assertThat(subject.canClearChat()).isFalse();
+            subject.getInputBar().setText("next task");
+        });
+        invokeOnSend(subject);
+        var followUp = next.get(10, TimeUnit.SECONDS);
+        assertThat(followUp.createsConversation()).isFalse();
+        repository.appendMessage(
+                followUp.conversationId(),
+                new ConversationHistoryEntry(followUp.messageId(), followUp.ordinal(), followUp.message())
+        );
+        appended.complete(followUp.conversationId());
+        var last = second.get(10, TimeUnit.SECONDS);
+        assertThat(last.message().content()).isEqualTo("Second");
+        repository.appendMessage(last.conversationId(), new ConversationHistoryEntry(last.messageId(), last.ordinal(), last.message()));
+        awaitCondition(5, TimeUnit.SECONDS, () -> callOnEdt(() -> !subject.isStreaming()));
+        var loaded = repository.loadConversation(saved.conversationId()).orElseThrow();
+        assertThat(loaded.conversation().agentSessionId()).isEqualTo("local-1");
+        assertThat(loaded.messages()).hasSize(4);
+        assertThat(Files.readAllLines(workspace.resolve("requests"))).hasSize(4)
+                .last().asString().contains("next task").doesNotContain("first task");
+        runOnEdt(() -> {
+            subject.clearChatView();
+            assertThat(subject.isAgentic()).isFalse();
+            subject.restoreAgentSelection(loaded.conversation());
+            subject.loadConversationHistoryEntries(saved.conversationId(), loaded.messages());
+            assertThat(subject.isAgentic()).isTrue();
+            JPanel messages = (JPanel) readField(subject, "messagesPanel");
+            var activity = findComponents(messages, ActivityBubble.class).getFirst();
+            assertThat(activity.getFullText()).contains("not saved").doesNotContain("private-example");
+            var text = findComponents(messages, MessageBubble.class).stream()
+                    .filter(bubble -> List.of("Before", "After").contains(bubble.getFullText())).toList();
+            assertThat(text).hasSize(2);
+            assertThat(messageRowIndex(messages, activity))
+                    .isBetween(messageRowIndex(messages, text.getFirst()) + 1, messageRowIndex(messages, text.getLast()) - 1);
+        });
+    }
+
+    @Test
+    @DisplayName("Stop dismisses a pending permission and cancels the resumed agent without approving or replaying it")
+    void cancelStreamingAndMarkCancelled_pendingAgentPermission_stopsWithoutApproval() throws Exception {
+        var workspace = Files.createDirectory(tempDir.resolve("resume"));
+        var installation = AcpScript.installation(workspace, """
+                ?
+                {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
+                ?
+                {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"prior","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"previous answer"}}}}
+                {"jsonrpc":"2.0","id":2,"result":{}}
+                ?
+                {"jsonrpc":"2.0","id":101,"method":"session/request_permission","params":{"sessionId":"prior","toolCall":{"toolCallId":"cmd","kind":"execute","rawInput":{"command":"private command"}},"options":[{"optionId":"grant","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]}}
+                ?
+                ?
+                {"jsonrpc":"2.0","id":3,"result":{"stopReason":"cancelled"}}
+                """);
+        var conversation = mock(ConversationRepository.ConversationRecord.class);
+        when(conversation.agentId()).thenReturn("opencode");
+        when(conversation.agentSessionId()).thenReturn("prior");
+        when(conversation.agentProjectRoot()).thenReturn(workspace.toString());
+        var repository = mock(ConversationRepository.class);
+        var saved = new CompletableFuture<ChatPanel.AssistantMessageEvent>();
+        runOnEdt(() -> {
+            subject.installAgentSelector(repository, () -> false, () -> List.of(installation));
+            subject.setActiveConversationId(UUID.randomUUID());
+            subject.restoreAgentSelection(conversation);
+            subject.setOnDurableAssistantMessageCompleted(event -> {
+                saved.complete(event);
+                return CompletableFuture.completedFuture(null);
+            });
+            subject.getInputBar().setText("continue here");
+        });
+        awaitCondition(5, TimeUnit.SECONDS, () -> callOnEdt(() -> subject.getInputBar().isSendable()));
+        invokeOnSend(subject);
+        awaitCondition(10, TimeUnit.SECONDS, () -> callOnEdt(() ->
+                findComponents(subject, AgentApprovalPanel.class).getFirst().isVisible()));
+        runOnEdt(() -> {
+            var panel = findComponents(subject, AgentApprovalPanel.class).getFirst();
+            assertThat(findComponents(panel, JTextArea.class).getFirst().getText()).contains("private command");
+            assertThat(subject.canToggleMode()).isFalse();
+            subject.cancelStreamingAndMarkCancelled();
+            assertThat(panel.isVisible()).isFalse();
+        });
+        assertThat(saved.get(5, TimeUnit.SECONDS).message().content())
+                .contains("[Cancelled]").doesNotContain("previous answer", "private command");
+        var requests = workspace.resolve("requests");
+        awaitCondition(5, TimeUnit.SECONDS, () -> Files.readAllLines(requests).size() == 5);
+        assertThat(Files.readString(requests))
+                .contains("session/load", "session/cancel", "continue here")
+                .doesNotContain("grant", "session/new", "previous answer");
     }
 
     @Test

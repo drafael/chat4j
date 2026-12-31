@@ -54,8 +54,8 @@ class SettingsDialogWindowTest {
     Path tempDirectory;
 
     @Test
-    @DisplayName("The Settings sidebar shows Agent Mode before MCP and commits active MCP edits")
-    void sectionSelectionChanged_whenNavigatingAgentModeAndMcp_showsAgentModeAndCommitsMcpEdit() throws Exception {
+    @DisplayName("The Settings sidebar shows Agents before MCP and commits active MCP edits")
+    void sectionSelectionChanged_whenNavigatingAgentsAndMcp_showsAgentsAndCommitsMcpEdit() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop display is required for Settings dialog behavior.");
         StoragePaths storagePaths = StoragePaths.ofConfigHome(tempDirectory);
         var settings = new SettingsRepository(storagePaths);
@@ -126,9 +126,9 @@ class SettingsDialogWindowTest {
                 List<String> sectionTitles = IntStream.range(0, sections.getModel().getSize())
                         .mapToObj(index -> field(sections.getModel().getElementAt(index), "title", String.class))
                         .toList();
-                assertThat(sectionTitles).containsSubsequence("Prompts", "Agent Mode", "MCP");
+                assertThat(sectionTitles).containsSubsequence("Prompts", "Agents", "MCP");
 
-                sections.setSelectedIndex(sectionTitles.indexOf("Agent Mode"));
+                sections.setSelectedIndex(sectionTitles.indexOf("Agents"));
                 AgentModePanel agentModePanel = components(
                         createdSubject.getContentPane(),
                         AgentModePanel.class

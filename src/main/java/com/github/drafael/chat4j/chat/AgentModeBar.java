@@ -1,0 +1,270 @@
+package com.github.drafael.chat4j.chat;
+
+import com.formdev.flatlaf.util.SystemFileChooser;
+import com.github.drafael.chat4j.chat.agent.external.AgentDiscovery;
+import com.github.drafael.chat4j.chat.agent.external.AgentInstallation;
+import com.github.drafael.chat4j.chat.composer.InputBar;
+import com.github.drafael.chat4j.persistence.conversation.ConversationRepository.ConversationRecord;
+import java.awt.CardLayout;
+import java.awt.FlowLayout;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import javax.swing.ButtonGroup;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JMenuItem;
+import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JToggleButton;
+import javax.swing.SwingUtilities;
+
+import static java.util.Collections.emptyList;
+
+/** EDT-owned selection. A saved agent identity is independent of executable availability. */
+final class AgentModeBar extends JPanel {
+    private final InputBar input;
+    private final BooleanSupplier startNew;
+    private final BooleanSupplier canChange;
+    private final BooleanSupplier hasConversation;
+    private final Runnable changed;
+    private final Supplier<List<AgentInstallation>> discovery;
+    private final JToggleButton chat = new JToggleButton("Chat");
+    private final JToggleButton agent = new JToggleButton("Agentic");
+    private final JButton picker = new JButton();
+    private final JButton refresh = new JButton("Refresh");
+    private final JLabel status = new JLabel();
+    private final CardLayout layout = new CardLayout();
+    private final JPanel selectors = new JPanel(layout);
+    private final AutoCloseable subscription;
+    private List<AgentInstallation> installations = emptyList();
+    private String agentId;
+    private Path workspace;
+    private String sessionId;
+    private boolean legacy;
+    private boolean disposed;
+    private long scan;
+    private long workspaceCheck;
+    private boolean workspaceReady;
+    private boolean workspaceMissing;
+
+    AgentModeBar(
+            JComponent modelPicker,
+            InputBar input,
+            BooleanSupplier startNew,
+            BooleanSupplier canChange,
+            BooleanSupplier hasConversation,
+            Runnable changed,
+            Supplier<List<AgentInstallation>> discovery
+    ) {
+        super(new FlowLayout(FlowLayout.CENTER, 4, 0));
+        this.input = input;
+        this.startNew = startNew;
+        this.canChange = canChange;
+        this.hasConversation = hasConversation;
+        this.changed = changed;
+        this.discovery = discovery;
+        setOpaque(false);
+        var modes = new ButtonGroup();
+        modes.add(chat);
+        modes.add(agent);
+        chat.addActionListener(e -> select(null, null));
+        agent.addActionListener(e -> enterAgentic());
+        picker.addActionListener(e -> showAgents());
+        refresh.addActionListener(e -> discover());
+        add(chat);
+        add(agent);
+        selectors.setOpaque(false);
+        selectors.add(modelPicker, "chat");
+        selectors.add(picker, "agent");
+        add(selectors);
+        add(status);
+        add(refresh);
+        input.hideLegacyAgentControls();
+        subscription = AgentDiscovery.onChange(() -> SwingUtilities.invokeLater(this::discover));
+        render();
+        discover();
+    }
+
+    void discover() {
+        if (disposed) {
+            return;
+        }
+        long request = ++scan;
+        CompletableFuture.supplyAsync(discovery, Thread::startVirtualThread)
+                .whenComplete((result, error) -> SwingUtilities.invokeLater(() -> {
+                    if (disposed || request != scan) {
+                        return;
+                    }
+                    installations = error == null ? result : emptyList();
+                    checkWorkspace();
+                }));
+    }
+
+    boolean available() {
+        return !installations.isEmpty();
+    }
+
+    boolean agentic() {
+        return legacy || agentId != null;
+    }
+
+    private AgentInstallation selected() {
+        return installations.stream().filter(item -> item.id().equals(agentId)).findFirst().orElse(null);
+    }
+
+    ExecutionTarget.Agent target() {
+        AgentInstallation selected = selected();
+        return selected == null || !workspaceReady ? null : new ExecutionTarget.Agent(selected, workspace, sessionId);
+    }
+
+    void toggle() {
+        if (agentic()) {
+            select(null, null);
+        } else {
+            enterAgentic();
+        }
+    }
+
+    void enterAgentic() {
+        if (!agentic() && available()) {
+            select(installations.getFirst().id(), null);
+        } else {
+            render();
+        }
+    }
+
+    private void showAgents() {
+        var menu = new JPopupMenu();
+        for (AgentInstallation item : installations) {
+            var option = new JMenuItem(item.displayName());
+            option.setToolTipText(item.executable().toString());
+            option.addActionListener(e -> select(item.id(), workspace));
+            menu.add(option);
+        }
+        menu.show(picker, 0, picker.getHeight());
+    }
+
+    void chooseWorkspace() {
+        if (!canChange.getAsBoolean() || selected() == null) {
+            return;
+        }
+        var chooser = new SystemFileChooser();
+        chooser.setFileSelectionMode(SystemFileChooser.DIRECTORIES_ONLY);
+        chooser.setDialogTitle("Choose a trusted workspace for " + selected().displayName());
+        if (chooser.showOpenDialog(this) == SystemFileChooser.APPROVE_OPTION && chooser.getSelectedFile() != null) {
+            select(agentId, chooser.getSelectedFile().toPath().toAbsolutePath().normalize());
+        }
+    }
+
+    private void select(String id, Path folder) {
+        if (!canChange.getAsBoolean() || (!legacy && Objects.equals(agentId, id) && Objects.equals(workspace, folder))) {
+            render();
+            return;
+        }
+        ComposerState draft = input.getComposerState();
+        if (id != null && (!draft.attachments().isEmpty() || !draft.activeSkills().isEmpty())) {
+            input.showValidationMessage("Remove attachments and Chat skills before switching to Agentic.");
+            render();
+            return;
+        }
+        if (hasConversation.getAsBoolean()) {
+            if (!draft.isEmpty()) {
+                input.showValidationMessage("Save or clear this draft before starting a different conversation.");
+                render();
+                return;
+            }
+            if (!startNew.getAsBoolean()) {
+                render();
+                return;
+            }
+        }
+        agentId = id;
+        workspace = folder;
+        sessionId = null;
+        legacy = false;
+        input.clearValidationMessage();
+        checkWorkspace();
+        input.requestInputFocus();
+    }
+
+    void restore(ConversationRecord record) {
+        agentId = record == null ? null : record.agentId();
+        legacy = record != null && agentId == null && record.agentModeEnabled();
+        sessionId = record == null ? null : record.agentSessionId();
+        workspace = null;
+        if (agentId != null && record.agentProjectRoot() != null) {
+            try {
+                Path saved = Path.of(record.agentProjectRoot());
+                if (saved.isAbsolute()) {
+                    workspace = saved.normalize();
+                }
+            } catch (InvalidPathException ignored) {
+                // Keep the binding visible even if this OS cannot represent the original path.
+            }
+        }
+        checkWorkspace();
+    }
+
+    private void checkWorkspace() {
+        long request = ++workspaceCheck;
+        Path folder = workspace;
+        workspaceReady = false;
+        workspaceMissing = false;
+        render();
+        changed.run();
+        if (folder == null || selected() == null) {
+            return;
+        }
+        CompletableFuture.supplyAsync(() -> Files.isDirectory(folder), Thread::startVirtualThread)
+                .whenComplete((exists, error) -> SwingUtilities.invokeLater(() -> {
+                    if (disposed || workspaceCheck != request) {
+                        return;
+                    }
+                    workspaceReady = error == null && Boolean.TRUE.equals(exists);
+                    workspaceMissing = !workspaceReady;
+                    render();
+                    changed.run();
+                }));
+    }
+
+    void updateEnabled() {
+        boolean mutable = canChange.getAsBoolean();
+        agent.setEnabled(mutable);
+        chat.setEnabled(mutable);
+        picker.setEnabled(mutable && available());
+    }
+
+    private void render() {
+        AgentInstallation selected = selected();
+        chat.setVisible(available());
+        agent.setVisible(available());
+        chat.setSelected(!agentic());
+        agent.setSelected(agentic());
+        layout.show(selectors, agentic() ? "agent" : "chat");
+        picker.setText(legacy ? "Legacy Agent" : selected == null ? "Agent unavailable" : selected.displayName() + " ▾");
+        picker.setToolTipText(selected == null ? null : selected.executable().toString());
+        refresh.setVisible(agentic() && !legacy && (selected == null || workspaceMissing));
+        status.setVisible(agentic() && (legacy || selected == null || workspaceMissing || "pi".equals(agentId)));
+        status.setText(legacy ? "Read only · Start a new conversation"
+                : selected == null ? "Settings → Agents"
+                : workspaceMissing ? "Workspace unavailable" : "May run tools without asking");
+        input.setExternalMode(agentic(), target() != null, workspace, this::chooseWorkspace);
+        updateEnabled();
+    }
+
+    void dispose() {
+        disposed = true;
+        try {
+            subscription.close();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

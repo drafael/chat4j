@@ -1,6 +1,6 @@
 # Model Context Protocol (MCP)
 
-Chat4J can use MCP tools in workspace-backed **Agent Mode**. Configure servers under **Settings → MCP**. MCP is not used by ordinary chat and no server is started at application startup.
+This page describes Chat4J's **legacy** MCP client. Neither Chat nor [Agentic](agent-mode.md) uses these servers for new tasks. **Settings → MCP** retains the existing configuration. To use tools with an installed agent, configure MCP in that agent instead.
 
 ## Supported protocol and transports
 

@@ -1,0 +1,2 @@
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS agent_id VARCHAR;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS agent_session_id VARCHAR;
