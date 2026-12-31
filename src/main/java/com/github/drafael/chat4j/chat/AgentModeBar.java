@@ -6,9 +6,12 @@ import com.github.drafael.chat4j.chat.agent.external.AgentInstallation;
 import com.github.drafael.chat4j.chat.composer.InputBar;
 import com.github.drafael.chat4j.chat.ui.AgentIcons;
 import com.github.drafael.chat4j.persistence.conversation.ConversationRepository.ConversationRecord;
+import com.github.drafael.chat4j.util.Fonts;
 import com.github.drafael.chat4j.util.TitleBarUiSupport;
 import java.awt.CardLayout;
+import java.awt.Cursor;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -75,8 +78,8 @@ final class AgentModeBar extends JPanel {
         this.changed = changed;
         this.discovery = discovery;
         setOpaque(false);
-        Icon chatIcon = TitleBarUiSupport.loadIcon(AgentModeBar.class, "/icons/chat/messages-square.svg");
-        Icon agentIcon = TitleBarUiSupport.loadIcon(AgentModeBar.class, "/icons/input/agent.svg");
+        Icon chatIcon = TitleBarUiSupport.loadIcon(AgentModeBar.class, "/icons/titlebar/chat-mode.svg");
+        Icon agentIcon = TitleBarUiSupport.loadIcon(AgentModeBar.class, "/icons/titlebar/agent-mode.svg");
         TitleBarUiSupport.configureToggle(chat, "first", "Chat", chatIcon, "Chat");
         TitleBarUiSupport.configureToggle(agent, "last", "Agentic", agentIcon, "Agentic");
         var modes = new ButtonGroup();
@@ -90,7 +93,10 @@ final class AgentModeBar extends JPanel {
         toggle.add(chat);
         toggle.add(agent);
         add(toggle);
+        picker.putClientProperty("JButton.buttonType", "borderless");
+        picker.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         picker.setIconTextGap(6);
+        Fonts.apply(picker, Font.BOLD, Fonts.SIZE_BODY);
         selectors.setOpaque(false);
         selectors.add(modelPicker, "chat");
         selectors.add(picker, "agent");
@@ -260,12 +266,15 @@ final class AgentModeBar extends JPanel {
         layout.show(selectors, agentic() ? "agent" : "chat");
         picker.setText(legacy ? "Legacy Agent" : selected == null ? "Agent unavailable" : selected.displayName() + " ▾");
         picker.setIcon(agentId == null ? null : AgentIcons.forAgent(agentId));
-        picker.setToolTipText(selected == null ? null : selected.executable().toString());
+        String tooltip = selected == null ? null : selected.executable().toString();
+        if (selected != null && "pi".equals(selected.id())) {
+            tooltip = "Pi may run tools without asking. " + tooltip;
+        }
+        picker.setToolTipText(tooltip);
         refresh.setVisible(agentic() && !legacy && (selected == null || workspaceMissing));
-        status.setVisible(agentic() && (legacy || selected == null || workspaceMissing || "pi".equals(agentId)));
+        status.setVisible(agentic() && (legacy || selected == null || workspaceMissing));
         status.setText(legacy ? "Read only · Start a new conversation"
-                : selected == null ? "Settings → Agents"
-                : workspaceMissing ? "Workspace unavailable" : "May run tools without asking");
+                : selected == null ? "Settings → Agents" : "Workspace unavailable");
         input.setExternalMode(agentic(), target() != null, workspace, this::chooseWorkspace);
         updateEnabled();
     }

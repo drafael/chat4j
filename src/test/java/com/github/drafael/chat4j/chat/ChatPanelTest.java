@@ -3829,7 +3829,7 @@ class ChatPanelTest {
     @DisplayName("Mode buttons use labeled icons and the picker identifies the selected agent")
     void installAgentSelector_discoveredAgents_showsAccessibleModeAndAgentIcons() throws Exception {
         var repository = mock(ConversationRepository.class);
-        var installation = new AgentInstallation("opencode", "OpenCode", tempDir.resolve("opencode"), List.of("acp"));
+        var installation = new AgentInstallation("pi", "Pi", tempDir.resolve("pi"), List.of("--mode", "rpc"));
         var selector = callOnEdt(() -> subject.installAgentSelector(repository, () -> false, () -> List.of(installation)));
         awaitCondition(5, TimeUnit.SECONDS, () -> callOnEdt(subject::canToggleMode));
 
@@ -3844,9 +3844,12 @@ class ChatPanelTest {
             });
             buttons.getLast().doClick(0);
             var picker = findComponents(selector, JButton.class).stream()
-                    .filter(button -> "OpenCode ▾".equals(button.getText()))
+                    .filter(button -> "Pi ▾".equals(button.getText()))
                     .findFirst().orElseThrow();
-            assertThat(picker.getIcon()).isNotNull().isSameAs(AgentIcons.forAgent("opencode"));
+            assertThat(picker.getIcon()).isNotNull().isSameAs(AgentIcons.forAgent("pi"));
+            assertThat(picker.getClientProperty("JButton.buttonType")).isEqualTo("borderless");
+            assertThat(picker.getToolTipText()).contains("may run tools without asking", installation.executable().toString());
+            assertThat(findComponents(selector, JLabel.class)).noneMatch(JLabel::isVisible);
             var icons = List.of("opencode", "pi", "copilot", "codex", "gemini", "claude").stream()
                     .map(AgentIcons::forAgent).toList();
             assertThat(icons).doesNotContainNull().doesNotHaveDuplicates();

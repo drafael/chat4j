@@ -218,6 +218,28 @@ class InputBarValidationTest {
     }
 
     @Test
+    @DisplayName("Dictation is available in both modes without a chat provider or workspace when speech is configured")
+    void setSpeechToTextAvailable_withoutSendTarget_controlsMicrophoneInBothModes() throws Exception {
+        var subject = new InputBar();
+        try {
+            var microphone = readComponent(subject, "micButton", JButton.class);
+            subject.setProviderReady(false);
+            assertThat(microphone.isVisible()).isFalse();
+            subject.setSpeechToTextAvailable(true);
+            assertThat(microphone.isVisible()).isTrue();
+            assertThat(microphone.isEnabled()).isTrue();
+
+            subject.setExternalMode(true, false, null, () -> {});
+            assertThat(microphone.isVisible()).isTrue();
+            assertThat(microphone.isEnabled()).isTrue();
+            subject.setSpeechToTextAvailable(false);
+            assertThat(microphone.isVisible()).isFalse();
+        } finally {
+            subject.removeNotify();
+        }
+    }
+
+    @Test
     @DisplayName("The workspace link follows the active agent and does not change legacy settings")
     void setExternalMode_whenWorkspaceChanges_replacesCallbackAndKeepsChatControlsHidden() throws Exception {
         var subject = new InputBar();
