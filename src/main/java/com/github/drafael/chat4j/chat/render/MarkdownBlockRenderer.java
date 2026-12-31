@@ -1,5 +1,6 @@
 package com.github.drafael.chat4j.chat.render;
 
+import com.github.drafael.chat4j.chat.render.MarkdownInlineRenderer.InlineCodeSpan;
 import com.github.drafael.chat4j.util.Fonts;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
@@ -296,11 +297,14 @@ final class MarkdownBlockRenderer {
 
         List<String> cells = new ArrayList<>();
         StringBuilder cell = new StringBuilder();
-        boolean inInlineCode = false;
+        InlineCodeSpan nextCodeSpan = null;
+        int nextCodeCandidate = 0;
+        int inlineCodeEnd = 0;
         int dollarMathDelimiterLength = 0;
         int mathBraceDepth = 0;
         for (int index = 0; index < line.length(); index++) {
             char current = line.charAt(index);
+            boolean inInlineCode = index < inlineCodeEnd;
             if (current == '\\' && index + 1 < line.length()) {
                 char next = line.charAt(index + 1);
                 if (next == '|' && dollarMathDelimiterLength == 0) {
@@ -313,10 +317,17 @@ final class MarkdownBlockRenderer {
                 index++;
                 continue;
             }
-            if (current == '`' && dollarMathDelimiterLength == 0) {
-                inInlineCode = !inInlineCode;
-                cell.append(current);
-                continue;
+            if (current == '`' && !inInlineCode && dollarMathDelimiterLength == 0
+                    && index >= nextCodeCandidate && (index == 0 || line.charAt(index - 1) != '`')) {
+                // A cached opener can be skipped by an escape or by math.
+                if (nextCodeSpan == null || index > nextCodeCandidate) {
+                    nextCodeSpan = MarkdownInlineRenderer.nextInlineCodeSpan(line, index);
+                    nextCodeCandidate = nextCodeSpan == null ? line.length() : nextCodeSpan.start();
+                }
+                if (nextCodeSpan != null && index == nextCodeCandidate) {
+                    inlineCodeEnd = nextCodeSpan.end();
+                    nextCodeSpan = null;
+                }
             }
             if (!inInlineCode && current == '$') {
                 int delimiterLength = dollarDelimiterLength(line, index, dollarMathDelimiterLength, mathBraceDepth);

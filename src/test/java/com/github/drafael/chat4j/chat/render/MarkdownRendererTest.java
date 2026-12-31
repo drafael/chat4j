@@ -203,6 +203,54 @@ class MarkdownRendererTest {
     }
 
     @Test
+    @DisplayName("Matching backtick runs protect pipes in table headings and body cells")
+    void toHtml_whenTableContainsInlineCodeSpans_keepsPipesInsideCells() {
+        String body = renderBody("""
+                | ``A | B`` and `C | D` | Last |
+                | --- | --- |
+                | ````E ` F ``` G | H```` and ```I | J``` | **Done** |
+                """);
+        var rows = Jsoup.parseBodyFragment(body).select("table.md-table tr");
+
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0).select("td").eachText()).containsExactly("A | B and C | D", "Last");
+        assertThat(rows.get(0).select("code").eachText()).containsExactly("A | B", "C | D");
+        assertThat(rows.get(1).select("td").eachText()).containsExactly("E ` F ``` G | H and I | J", "Done");
+        assertThat(rows.get(1).select("code").eachText()).containsExactly("E ` F ``` G | H", "I | J");
+        assertThat(rows.get(1).select("td > b").eachText()).containsExactly("Done");
+    }
+
+    @Test
+    @DisplayName("Unmatched backtick runs do not hide table separators or interfere with math")
+    void toHtml_whenTableContainsUnmatchedBackticks_preservesSeparatorsAndOtherInlineContent() {
+        String body = renderBody("""
+                | Label | Value | Notes | End |
+                | --- | --- | --- | --- |
+                | stray ` | $P(A|B)$ | ``C | D`` and E \\| F | Last |
+                """);
+        var cells = Jsoup.parseBodyFragment(body).select("table.md-table tr").get(1).select("td");
+
+        assertThat(cells.eachText()).containsExactly("stray `", "$P(A|B)$", "C | D and E | F", "Last");
+        assertThat(cells.get(1).select("code.md-latex-inline").eachText()).containsExactly("$P(A|B)$");
+        assertThat(cells.get(2).select("code").eachText()).containsExactly("C | D");
+    }
+
+    @Test
+    @DisplayName("Backticks inside table math do not start a code span")
+    void toHtml_whenTableMathContainsBackticks_recognizesTheFollowingCodeSpan() {
+        String body = renderBody("""
+                | Label | Value | Notes | End |
+                | --- | --- | --- | --- |
+                | stray ` | $P(``A|B)$ | ``C \\| D | E`` | Last |
+                """);
+        var cells = Jsoup.parseBodyFragment(body).select("table.md-table tr").get(1).select("td");
+
+        assertThat(cells.eachText()).containsExactly("stray `", "$P(``A|B)$", "C | D | E", "Last");
+        assertThat(cells.get(1).select("code.md-latex-inline").eachText()).containsExactly("$P(``A|B)$");
+        assertThat(cells.get(2).select("code").eachText()).containsExactly("C | D | E");
+    }
+
+    @Test
     @DisplayName("Inline markdown renders bold italic and inline code")
     void toHtml_whenMarkdownContainsInlineFormatting_rendersBoldItalicAndInlineCode() {
         String body = renderBody("**bold** __b2__ *italic* _i2_ `code`");
