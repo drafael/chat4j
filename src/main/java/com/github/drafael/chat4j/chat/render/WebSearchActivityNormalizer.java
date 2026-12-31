@@ -6,12 +6,8 @@ import org.apache.commons.lang3.Strings;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public final class WebSearchActivityNormalizer {
-
-    private static final Pattern SOURCE_URL_PATTERN = Pattern.compile("(?:\\[[^]]+])?\\(<(https?://[^>\\s]+)>\\)|<(https?://[^>\\s]+)>|(?:\\[[^]]+])?\\((https?://(?:[^\\s()<>]|\\([^\\s()<>]*\\))+)\\)|(https?://(?:[^\\s()<>]|\\([^\\s()<>]*\\))+)");
 
     private WebSearchActivityNormalizer() {
     }
@@ -103,24 +99,99 @@ public final class WebSearchActivityNormalizer {
     }
 
     private static String dedupeKey(String item) {
-        Matcher matcher = SOURCE_URL_PATTERN.matcher(item);
-        if (matcher.find()) {
-            String rawUrl = matchedSourceUrl(matcher).replaceAll("[.,;:]+$", "");
-            return WebSearchSourceUrlNormalizer.normalize(rawUrl)
+        String rawUrl = firstSourceUrl(item);
+        if (rawUrl != null) {
+            int end = rawUrl.length();
+            while (end > 0 && ".,;:".indexOf(rawUrl.charAt(end - 1)) >= 0) {
+                end--;
+            }
+            return WebSearchSourceUrlNormalizer.normalize(rawUrl.substring(0, end))
                     .map(normalized -> "url:%s".formatted(normalized.key()))
                     .orElseGet(() -> "text:%s".formatted(item.toLowerCase()));
         }
         return "text:%s".formatted(item.toLowerCase());
     }
 
-    private static String matchedSourceUrl(Matcher matcher) {
-        for (int i = 1; i <= matcher.groupCount(); i++) {
-            String value = matcher.group(i);
-            if (StringUtils.isNotBlank(value)) {
-                return value;
+    private static String firstSourceUrl(String item) {
+        int labelEnd = -1;
+        for (int start = 0; start < item.length(); start++) {
+            char c = item.charAt(start);
+            String url = null;
+            if (c == '[' && start > labelEnd) {
+                // A complete link takes precedence over URLs inside its label.
+                // Open brackets before the same closing bracket share its destination.
+                labelEnd = item.indexOf(']', start + 1);
+                if (labelEnd == -1) {
+                    labelEnd = item.length();
+                }
+                if (labelEnd > start + 1 && item.startsWith("](", labelEnd)) {
+                    url = sourceUrlAt(item, labelEnd + 2, true);
+                }
+            } else if (c == '<' || c == 'h') {
+                url = sourceUrlAt(item, start, false);
+            }
+            if (url != null) {
+                return url;
             }
         }
-        return "";
+        return null;
+    }
+
+    private static String sourceUrlAt(String item, int start, boolean destination) {
+        boolean angle = start < item.length() && item.charAt(start) == '<';
+        int urlStart = angle ? start + 1 : start;
+        int bodyStart;
+        if (item.startsWith("https://", urlStart)) {
+            bodyStart = urlStart + "https://".length();
+        } else if (item.startsWith("http://", urlStart)) {
+            bodyStart = urlStart + "http://".length();
+        } else {
+            return null;
+        }
+
+        if (angle) {
+            int end = bodyStart;
+            while (end < item.length() && item.charAt(end) != '>' && !isUrlWhitespace(item.charAt(end))) {
+                end++;
+            }
+            return end > bodyStart && item.startsWith(destination ? ">)" : ">", end)
+                    ? item.substring(urlStart, end) : null;
+        }
+
+        int end = balancedUrlEnd(item, bodyStart);
+        if (end == bodyStart || (destination && (end == item.length() || item.charAt(end) != ')'))) {
+            return null;
+        }
+        return item.substring(urlStart, end);
+    }
+
+    private static int balancedUrlEnd(String item, int start) {
+        int depth = 0;
+        int end = start;
+        for (int i = start; i < item.length(); i++) {
+            char c = item.charAt(i);
+            if (c == '<' || c == '>' || isUrlWhitespace(c)) {
+                break;
+            }
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                if (depth == 0) {
+                    break;
+                }
+                depth--;
+            }
+            // Leave any unmatched opening group out of the URL.
+            if (depth == 0) {
+                end = i + 1;
+            }
+        }
+        return end;
+    }
+
+    private static boolean isUrlWhitespace(char c) {
+        // Match the original pattern's ASCII whitespace delimiters.
+        return c == ' ' || (c >= '\t' && c <= '\r');
     }
 
     private static void removeNativePlaceholders(LinkedHashMap<String, String> sources) {

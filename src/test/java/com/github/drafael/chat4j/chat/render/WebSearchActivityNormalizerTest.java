@@ -156,6 +156,67 @@ class WebSearchActivityNormalizerTest {
     }
 
     @Test
+    @DisplayName("Nested source URLs keep distinct paths and queries and merge across representations")
+    void normalize_whenNestedUrlsUseDifferentRepresentations_preservesOrderLabelsAndSections() {
+        String activity = """
+                **Searched**
+                - nested source pages
+
+                **Visited sources**
+                - https://EXAMPLE.test:443/page_(outer(inner))/more_(x(y))?view=(wide(full)).,;:
+                - https://example.test/page_(outer(other))/more_(x(y))?view=(wide(full))
+                - https://example.test/page_(outer(inner))/more_(x(y))/extra?view=(wide(full))
+                - https://example.test/page_(outer(inner))/more_(x(y))?view=(wide(compact))
+
+                **Browsed pages**
+                - [1](https://example.test/page_(outer(inner))/more_(x(y))?view=(wide(full))#intro)
+                - [Read https://example.test/guide](https://example.test/page_(outer(inner))/more_(x(y))?view=(wide(full))) — notes
+                - <https://example.test/page_(outer(other))/more_(x(y))?view=(wide(full))>
+                - [Compact view](<https://example.test/page_(outer(inner))/more_(x(y))?view=(wide(compact))>)
+
+                **Sources consulted**
+                - <https://example.test/page_(outer(inner))/more_(x(y))?view=(wide(full))>
+                - [Search result](https://example.test/page_(outer(inner))/more_(x(y))?view=(wide(full)))
+                """;
+
+        String normalized = WebSearchActivityNormalizer.normalize(activity);
+
+        assertThat(normalized).isEqualTo("""
+                **Searched**
+                - nested source pages
+
+                **Sources**
+                - [Read https://example.test/guide](https://example.test/page_(outer(inner))/more_(x(y))?view=(wide(full))) — notes
+                - https://example.test/page_(outer(other))/more_(x(y))?view=(wide(full))
+                - https://example.test/page_(outer(inner))/more_(x(y))/extra?view=(wide(full))
+                - [Compact view](<https://example.test/page_(outer(inner))/more_(x(y))?view=(wide(compact))>)
+
+                **Sources consulted**
+                - [Search result](https://example.test/page_(outer(inner))/more_(x(y))?view=(wide(full)))
+                """.trim());
+        assertThat(WebSearchActivityNormalizer.normalize(normalized)).isEqualTo(normalized);
+    }
+
+    @Test
+    @DisplayName("Deeply nested source URLs preserve suffixes but exclude unmatched parentheses")
+    void normalize_whenSourceUrlIsDeeplyNested_usesCompleteBalancedUrl() {
+        String base = "https://example.test/page" + "(".repeat(1024) + "inner" + ")".repeat(1024);
+        String activity = """
+                **Sources**
+                - See (%s/first?q=1).
+                - See (%s/second?q=2).
+                - See %s/second?q=2(unclosed
+                - [First](%s/first?q=1)
+                """.formatted(base, base, base, base);
+
+        assertThat(WebSearchActivityNormalizer.normalize(activity)).isEqualTo("""
+                **Sources**
+                - [First](%s/first?q=1)
+                - See (%s/second?q=2).
+                """.formatted(base, base).trim());
+    }
+
+    @Test
     @DisplayName("Labeled source links replace raw URLs for the same source")
     void normalize_whenRawUrlAppearsBeforeLabeledLink_prefersReadableLabel() {
         String activity = """
