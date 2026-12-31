@@ -3,6 +3,8 @@ package com.github.drafael.chat4j.chat.render;
 import org.jsoup.Jsoup;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -200,6 +202,70 @@ class MarkdownRendererTest {
                 .contains("<b>Age</b>")
                 .contains(">Ana</td>")
                 .contains(">30</td>");
+    }
+
+    @Test
+    @DisplayName("Matching backtick runs protect pipes in table headings and body cells")
+    void toHtml_whenTableContainsInlineCodeSpans_keepsPipesInsideCells() {
+        String body = renderBody("""
+                | ``A | B`` and `C | D` | Last |
+                | --- | --- |
+                | ````E ` F ``` G | H```` and ```I | J``` | **Done** |
+                """);
+        var rows = Jsoup.parseBodyFragment(body).select("table.md-table tr");
+
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0).select("td").eachText()).containsExactly("A | B and C | D", "Last");
+        assertThat(rows.get(0).select("code").eachText()).containsExactly("A | B", "C | D");
+        assertThat(rows.get(1).select("td").eachText()).containsExactly("E ` F ``` G | H and I | J", "Done");
+        assertThat(rows.get(1).select("code").eachText()).containsExactly("E ` F ``` G | H", "I | J");
+        assertThat(rows.get(1).select("td > b").eachText()).containsExactly("Done");
+    }
+
+    @Test
+    @DisplayName("Unmatched backtick runs do not hide table separators or interfere with math")
+    void toHtml_whenTableContainsUnmatchedBackticks_preservesSeparatorsAndOtherInlineContent() {
+        String body = renderBody("""
+                | Label | Value | Notes | End |
+                | --- | --- | --- | --- |
+                | stray ` | $P(A|B)$ | ``C | D`` and E \\| F | Last |
+                """);
+        var cells = Jsoup.parseBodyFragment(body).select("table.md-table tr").get(1).select("td");
+
+        assertThat(cells.eachText()).containsExactly("stray `", "$P(A|B)$", "C | D and E | F", "Last");
+        assertThat(cells.get(1).select("code.md-latex-inline").eachText()).containsExactly("$P(A|B)$");
+        assertThat(cells.get(2).select("code").eachText()).containsExactly("C | D");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"`", "``"})
+    @DisplayName("Backticks inside table math cannot open or close code in other cells")
+    void toHtml_whenTableMathContainsBackticks_recognizesTheFollowingCodeSpan(String strayTicks) {
+        String body = renderBody("""
+                | Label | Value | Notes | End |
+                | --- | --- | --- | --- |
+                | stray %s | $P(``A|B)$ | ``C \\| D | E`` | Last |
+                """.formatted(strayTicks));
+        var cells = Jsoup.parseBodyFragment(body).select("table.md-table tr").get(1).select("td");
+
+        assertThat(cells.eachText()).containsExactly("stray " + strayTicks, "$P(``A|B)$", "C | D | E", "Last");
+        assertThat(cells.get(1).select("code.md-latex-inline").eachText()).containsExactly("$P(``A|B)$");
+        assertThat(cells.get(2).select("code").eachText()).containsExactly("C | D | E");
+    }
+
+    @Test
+    @DisplayName("A shell variable at the end of a code cell does not start math in the next cell")
+    void toHtml_whenTableCodeContainsDollarBeforeMath_keepsCellsSeparate() {
+        String body = renderBody("""
+                | Command | Value |
+                | --- | --- |
+                | `echo text | $PAGER` | $x$ |
+                """);
+        var cells = Jsoup.parseBodyFragment(body).select("table.md-table tr").get(1).select("td");
+
+        assertThat(cells.eachText()).containsExactly("echo text | $PAGER", "$x$");
+        assertThat(cells.get(0).select("code").eachText()).containsExactly("echo text | $PAGER");
+        assertThat(cells.get(1).select("code.md-latex-inline").eachText()).containsExactly("$x$");
     }
 
     @Test
