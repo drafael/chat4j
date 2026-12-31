@@ -1,5 +1,7 @@
 package com.github.drafael.chat4j.sidebar;
 
+import com.github.drafael.chat4j.chat.ui.ConversationTitles;
+
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -18,6 +20,6 @@ public record ConversationItem(
     }
 
     String displayTitle() {
-        return workspaceName == null ? title : workspaceName + " · " + title;
+        return ConversationTitles.displayTitle(title, workspaceName);
     }
 }

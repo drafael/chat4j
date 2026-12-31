@@ -477,7 +477,7 @@ public class ConversationRepository {
     public List<SearchResult> search(String query) throws SQLException {
         String sql = """
                 WITH hits AS (
-                    SELECT c.id, c.title, c.provider, c.model, c.updated_at, m.content,
+                    SELECT c.id, c.title, c.provider, c.model, c.agent_id, c.agent_project_root, c.updated_at, m.content,
                            INSTR(LOWER(m.content), q.term) - 1 AS match_start, LENGTH(q.term) AS match_length
                     FROM (SELECT LOWER(?) AS term) q CROSS JOIN conversations c
                     LEFT JOIN messages m ON m.id = (
@@ -490,7 +490,8 @@ public class ConversationRepository {
                 ), positions AS (
                     SELECT hits.*, %s AS first_unit, %s AS last_unit FROM hits
                 )
-                SELECT id, title, provider, model, first_unit, last_unit, LENGTH(content) AS full_length,
+                SELECT id, title, provider, model, agent_id, agent_project_root, first_unit, last_unit,
+                       LENGTH(content) AS full_length,
                        SUBSTRING(content, CASE WHEN first_unit > %d THEN first_unit - %d + 1 ELSE 1 END, %d) AS preview
                 FROM positions ORDER BY updated_at DESC
                 """.formatted(
@@ -509,7 +510,9 @@ public class ConversationRepository {
                             rs.getString("title"),
                             rs.getString("provider"),
                             rs.getString("model"),
-                            searchSnippet(rs)
+                            searchSnippet(rs),
+                            rs.getString("agent_id"),
+                            rs.getString("agent_project_root")
                     ));
                 }
             }
@@ -1092,7 +1095,19 @@ public class ConversationRepository {
         }
     }
 
-    public record SearchResult(UUID id, String title, String provider, String model, String snippet) {
+    public record SearchResult(
+            UUID id,
+            String title,
+            String provider,
+            String model,
+            String snippet,
+            String agentId,
+            String agentProjectRoot
+    ) {
+        @Override
+        public String toString() {
+            return "SearchResult[id=%s, agentId=%s]".formatted(id, agentId);
+        }
     }
 
     public record ConversationRecord(

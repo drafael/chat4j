@@ -7,6 +7,7 @@ import com.formdev.flatlaf.icons.FlatTreeCollapsedIcon;
 import com.formdev.flatlaf.icons.FlatTreeExpandedIcon;
 import com.formdev.flatlaf.ui.FlatLineBorder;
 import com.github.drafael.chat4j.chat.ui.AgentIcons;
+import com.github.drafael.chat4j.chat.ui.ConversationTitles;
 import com.github.drafael.chat4j.persistence.conversation.ConversationPersistenceCoordinator;
 import com.github.drafael.chat4j.persistence.conversation.ConversationPersistenceIndeterminateException;
 import com.github.drafael.chat4j.persistence.conversation.ConversationPersistencePrerequisiteIndeterminateException;
@@ -1167,14 +1168,7 @@ public class SidebarPanel extends JPanel {
     }
 
     private static String workspaceName(ConversationRecord record) {
-        String root = record.agentProjectRoot();
-        if (record.agentId() == null || StringUtils.isBlank(root)) {
-            return null;
-        }
-        // The saved folder may be offline or from another OS.
-        String path = StringUtils.stripEnd(root, "/\\");
-        int separator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-        return path.isEmpty() ? root : path.substring(separator + 1);
+        return ConversationTitles.workspaceName(record.agentId(), record.agentProjectRoot());
     }
 
     private void restoreSelection(int index) {

@@ -3,6 +3,8 @@ package com.github.drafael.chat4j.chat.search;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 import com.formdev.flatlaf.icons.FlatSearchIcon;
+import com.github.drafael.chat4j.chat.ui.AgentIcons;
+import com.github.drafael.chat4j.chat.ui.ConversationTitles;
 import com.github.drafael.chat4j.persistence.conversation.ConversationRepository.ConversationRecord;
 import com.github.drafael.chat4j.persistence.conversation.ConversationRepository.SearchResult;
 import com.github.drafael.chat4j.persistence.conversation.ConversationRepository;
@@ -26,6 +28,7 @@ import org.apache.commons.lang3.StringUtils;
 public class ChatSearchPopup extends JDialog {
 
     private static final int PROVIDER_ICON_SIZE = 16;
+    private static final int ICON_GAP = 10;
     private static final Map<String, String> PROVIDER_ICON_PATHS = Map.ofEntries(
             Map.entry("Anthropic", "/icons/providers/anthropic.svg"),
             Map.entry("OpenAI", "/icons/providers/openai.svg"),
@@ -330,22 +333,14 @@ public class ChatSearchPopup extends JDialog {
 
         JPanel row = resultRows.get(index);
 
-        if (highlighted) {
-            row.setOpaque(true);
-            row.setBackground(UIManager.getColor("List.selectionBackground"));
-            Component textPanel = ((BorderLayout) row.getLayout()).getLayoutComponent(BorderLayout.CENTER);
-            if (textPanel instanceof JPanel tp && tp.getComponentCount() > 0
-                    && tp.getComponent(0) instanceof JLabel titleLabel) {
-                titleLabel.setForeground(UIManager.getColor("List.selectionForeground"));
-            }
-        } else {
-            row.setOpaque(false);
-            row.setBackground(UIManager.getColor("Panel.background"));
-            Component textPanel = ((BorderLayout) row.getLayout()).getLayoutComponent(BorderLayout.CENTER);
-            if (textPanel instanceof JPanel tp && tp.getComponentCount() > 0
-                    && tp.getComponent(0) instanceof JLabel titleLabel) {
-                titleLabel.setForeground(UIManager.getColor("Label.foreground"));
-            }
+        row.setOpaque(highlighted);
+        row.setBackground(UIManager.getColor(highlighted ? "List.selectionBackground" : "Panel.background"));
+        Color foreground = UIManager.getColor(highlighted ? "List.selectionForeground" : "Label.foreground");
+        var layout = (BorderLayout) row.getLayout();
+        layout.getLayoutComponent(BorderLayout.CENTER).setForeground(foreground);
+        Component snippet = layout.getLayoutComponent(BorderLayout.SOUTH);
+        if (snippet != null) {
+            snippet.setForeground(highlighted ? foreground : UIManager.getColor("Label.disabledForeground"));
         }
     }
 
@@ -415,7 +410,14 @@ public class ChatSearchPopup extends JDialog {
 
         grouped.forEach((groupName, records) -> {
             addHeader(groupName);
-            records.forEach(record -> addResultRow(record.id(), record.provider(), record.title(), null));
+            records.forEach(record -> addResultRow(
+                    record.id(),
+                    record.provider(),
+                    record.agentId(),
+                    record.agentProjectRoot(),
+                    record.title(),
+                    null
+            ));
         });
 
         if (resultRows.isEmpty()) {
@@ -472,8 +474,11 @@ public class ChatSearchPopup extends JDialog {
             results.forEach(result -> addResultRow(
                     result.id(),
                     result.provider(),
+                    result.agentId(),
+                    result.agentProjectRoot(),
                     result.title(),
-                    result.snippet()));
+                    result.snippet()
+            ));
         }
 
         listPanel.revalidate();
@@ -516,29 +521,25 @@ public class ChatSearchPopup extends JDialog {
         listPanel.add(header);
     }
 
-    private void addResultRow(UUID id, String provider, String title, String snippet) {
-        JPanel row = new JPanel(new BorderLayout(10, 0));
+    private void addResultRow(UUID id, String provider, String agentId, String root, String title, String snippet) {
+        JPanel row = new JPanel(new BorderLayout());
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, snippet != null ? 52 : 36));
         row.setBorder(BorderFactory.createEmptyBorder(4, 12, 4, 12));
         row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JLabel iconLabel = new JLabel();
-        iconLabel.setPreferredSize(new Dimension(PROVIDER_ICON_SIZE, PROVIDER_ICON_SIZE));
-        Icon providerIcon = providerIcon(provider);
-        if (providerIcon != null) {
-            iconLabel.setIcon(providerIcon);
+        Icon icon = agentId == null ? providerIcon(provider) : AgentIcons.forAgent(agentId);
+        String workspace = ConversationTitles.workspaceName(agentId, root);
+        JLabel titleLabel = new JLabel();
+        titleLabel.setIcon(icon);
+        titleLabel.setIconTextGap(ICON_GAP);
+        if (icon == null) {
+            titleLabel.setBorder(BorderFactory.createEmptyBorder(0, PROVIDER_ICON_SIZE + ICON_GAP, 0, 0));
         }
-        row.add(iconLabel, BorderLayout.WEST);
-
-        JPanel textPanel = new JPanel();
-        textPanel.setLayout(new BoxLayout(textPanel, BoxLayout.Y_AXIS));
-        textPanel.setOpaque(false);
-
-        JLabel titleLabel = new JLabel(title);
+        titleLabel.putClientProperty("html.disable", true);
+        titleLabel.setText(ConversationTitles.displayTitle(title, workspace));
         Fonts.apply(titleLabel, Font.PLAIN, Fonts.SIZE_BODY);
-        titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        textPanel.add(titleLabel);
+        row.add(titleLabel, BorderLayout.CENTER);
 
         if (snippet != null) {
             JLabel snippetLabel = new JLabel();
@@ -548,11 +549,9 @@ public class ChatSearchPopup extends JDialog {
                     .replace("<", "&lt;").replace(">", "&gt;") + "</html>");
             Fonts.apply(snippetLabel, Font.PLAIN, Fonts.SIZE_SMALL);
             snippetLabel.setForeground(UIManager.getColor("Label.disabledForeground"));
-            snippetLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-            textPanel.add(snippetLabel);
+            snippetLabel.setBorder(BorderFactory.createEmptyBorder(0, PROVIDER_ICON_SIZE + ICON_GAP, 0, 0));
+            row.add(snippetLabel, BorderLayout.SOUTH);
         }
-
-        row.add(textPanel, BorderLayout.CENTER);
 
         row.addMouseListener(new MouseAdapter() {
             @Override

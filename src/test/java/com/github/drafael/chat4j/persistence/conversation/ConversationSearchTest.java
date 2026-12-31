@@ -20,6 +20,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ConversationSearchTest {
 
+    @DisplayName("Search distinguishes agent and provider conversations with the same title")
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void search_whenTitlesMatch_returnsAgentIdentityOnlyForAgentConversations(boolean h2) throws SQLException {
+        try (var database = new SearchDatabase(h2)) {
+            var subject = database.repository();
+            database.conversation("Explain this repo", 1);
+            database.conversation("Explain this repo", 2, "pi", "/projects/naftogaz");
+
+            assertThat(subject.search("repo")).satisfiesExactly(
+                    agent -> {
+                        assertThat(agent.agentId()).isEqualTo("pi");
+                        assertThat(agent.agentProjectRoot()).isEqualTo("/projects/naftogaz");
+                    },
+                    chat -> {
+                        assertThat(chat.agentId()).isNull();
+                        assertThat(chat.agentProjectRoot()).isNull();
+                    }
+            );
+        }
+    }
+
     @DisplayName("A late case-insensitive match keeps its original text and nearby context")
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
@@ -256,7 +278,8 @@ class ConversationSearchTest {
             try (var statement = keeper.createStatement()) {
                 statement.execute("""
                         CREATE TABLE conversations (
-                            id %s PRIMARY KEY, title TEXT, provider TEXT, model TEXT, updated_at %s
+                            id %s PRIMARY KEY, title TEXT, provider TEXT, model TEXT, updated_at %s,
+                            agent_id TEXT, agent_project_root TEXT
                         )
                         """.formatted(idType, timeType));
                 statement.execute("""
@@ -273,11 +296,18 @@ class ConversationSearchTest {
         }
 
         UUID conversation(String title, int day) throws SQLException {
+            return conversation(title, day, null, null);
+        }
+
+        UUID conversation(String title, int day, String agentId, String workspace) throws SQLException {
             UUID id = UUID.randomUUID();
-            try (var statement = keeper.prepareStatement("INSERT INTO conversations VALUES (?, ?, 'Provider', 'Model', ?)")) {
+            String sql = "INSERT INTO conversations VALUES (?, ?, 'Provider', 'Model', ?, ?, ?)";
+            try (var statement = keeper.prepareStatement(sql)) {
                 dialect.bindUuid(statement, 1, id);
                 statement.setString(2, title);
                 statement.setString(3, "2026-01-%02d 12:00:00".formatted(day));
+                statement.setString(4, agentId);
+                statement.setString(5, workspace);
                 statement.executeUpdate();
             }
             return id;
