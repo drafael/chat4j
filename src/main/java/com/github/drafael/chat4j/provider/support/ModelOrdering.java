@@ -51,6 +51,10 @@ public final class ModelOrdering {
         PrefixInfo leftPrefix = extractPrefix(left);
         PrefixInfo rightPrefix = extractPrefix(right);
 
+        if ((leftPrefix == null) != (rightPrefix == null)) {
+            return leftPrefix == null ? -1 : 1;
+        }
+
         if (leftPrefix != null && rightPrefix != null) {
             int byPrefix = leftPrefix.prefix().compareToIgnoreCase(rightPrefix.prefix());
             if (byPrefix != 0) {

@@ -93,6 +93,72 @@ class ModelOrderingTest {
     }
 
     @Test
+    @DisplayName("Mixed catalogs put ordinary IDs first in every permutation of the former comparison cycle")
+    void sanitizeAndSortByRecency_whenCatalogIsMixed_returnsSameOrderForEveryPermutation() {
+        String ordinary = "middle-3";
+        String alpha = "alpha/model-2";
+        String zeta = "zeta/model-10";
+
+        for (List<String> catalog : List.of(
+                List.of(ordinary, alpha, zeta),
+                List.of(ordinary, zeta, alpha),
+                List.of(alpha, ordinary, zeta),
+                List.of(alpha, zeta, ordinary),
+                List.of(zeta, ordinary, alpha),
+                List.of(zeta, alpha, ordinary)
+        )) {
+            assertThat(ModelOrdering.sanitizeAndSortByRecency(catalog))
+                    .as("catalog %s", catalog)
+                    .containsExactly(ordinary, alpha, zeta);
+        }
+    }
+
+    @Test
+    @DisplayName("Mixed catalogs keep version and date recency within ordinary IDs and each provider group")
+    void sanitizeAndSortByRecency_whenMixedCatalogIncludesDates_returnsGroupThenRecencyOrder() {
+        List<String> sorted = ModelOrdering.sanitizeAndSortByRecency(List.of(
+                "Zulu/model-99",
+                "model-2-20260101",
+                "alpha/model-10_2025_01_01",
+                "model-2",
+                "ALPHA/model-2-20260101",
+                "model-10_2024_12_31",
+                "alpha/model-2",
+                "model-10-20250101",
+                "Alpha/model-10-20250102",
+                "model-10",
+                "ALPHA/model-10"
+        ));
+
+        assertThat(sorted).containsExactly(
+                "model-10",
+                "model-2",
+                "model-10-20250101",
+                "model-10_2024_12_31",
+                "model-2-20260101",
+                "ALPHA/model-10",
+                "alpha/model-2",
+                "Alpha/model-10-20250102",
+                "alpha/model-10_2025_01_01",
+                "ALPHA/model-2-20260101",
+                "Zulu/model-99"
+        );
+    }
+
+    @Test
+    @DisplayName("A slash with a missing prefix or suffix does not make an ID provider-prefixed")
+    void sanitizeAndSortByRecency_whenSlashHasEmptySide_treatsIdAsOrdinary() {
+        List<String> sorted = ModelOrdering.sanitizeAndSortByRecency(List.of(
+                "  zeta-10/  ",
+                "  Omega / model-2  ",
+                "  /zeta-2-20250101  ",
+                "zeta-10/"
+        ));
+
+        assertThat(sorted).containsExactly("zeta-10/", "/zeta-2-20250101", "Omega / model-2");
+    }
+
+    @Test
     @DisplayName("Dated models are ordered by descending date within each base model")
     void sanitizeAndSortByRecency_whenOnlyDatedModels_returnsBaseThenDateDescendingOrder() {
         List<String> sorted = ModelOrdering.sanitizeAndSortByRecency(List.of(
