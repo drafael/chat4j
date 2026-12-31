@@ -346,7 +346,7 @@ final class ModelRowComponent {
         lastRenderedNameText = clipped;
     }
 
-    private static String clipTextToWidth(String text, FontMetrics metrics, int maxWidth) {
+    static String clipTextToWidth(String text, FontMetrics metrics, int maxWidth) {
         if (StringUtils.isEmpty(text)) {
             return "";
         }
@@ -361,16 +361,23 @@ final class ModelRowComponent {
             return ellipsis;
         }
 
+        int prefixWidth = maxWidth - ellipsisWidth;
+        // Keep both bounds on code point boundaries: low fits, high does not.
         int low = 0;
         int high = text.length();
-        while (low < high) {
-            int mid = (low + high + 1) / 2;
-            String candidate = text.substring(0, mid);
-            int width = metrics.stringWidth(candidate) + ellipsisWidth;
-            if (width <= maxWidth) {
+        while (high - low > 1) {
+            int mid = low + (high - low) / 2;
+            if (Character.isSurrogatePair(text.charAt(mid - 1), text.charAt(mid))) {
+                mid++;
+            }
+            if (mid == high) {
+                break; // No code point boundary between the bounds.
+            }
+
+            if (metrics.stringWidth(text.substring(0, mid)) <= prefixWidth) {
                 low = mid;
             } else {
-                high = mid - 1;
+                high = mid;
             }
         }
 
