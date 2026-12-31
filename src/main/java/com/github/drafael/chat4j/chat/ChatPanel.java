@@ -5932,6 +5932,10 @@ public class ChatPanel extends JPanel {
         return modeBar;
     }
 
+    public void installAgentMenu(JMenuBar menuBar, JMenu modelsMenu) {
+        modeBar.installMenu(menuBar, modelsMenu);
+    }
+
     private void modeChanged() {
         hideModelPopup();
         refreshEmptyStatePanel();

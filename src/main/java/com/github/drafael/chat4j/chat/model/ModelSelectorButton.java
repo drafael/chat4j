@@ -179,28 +179,20 @@ public class ModelSelectorButton extends JButton {
     }
 
     private int maxAllowedWidth() {
-        int max = FALLBACK_MAX_BUTTON_WIDTH;
-        if (getParent() != null && getParent().getWidth() > 0) {
-            max = Math.max(MIN_BUTTON_WIDTH, getParent().getWidth() - 12);
+        // The selector card is sized from this button's preferred size. Measuring that card
+        // would shrink the button on every layout pass, even in a wide window.
+        for (Container center = getParent(); center != null; center = center.getParent()) {
+            Container bar = center.getParent();
+            if (bar != null && bar.getLayout() instanceof BorderLayout layout
+                    && layout.getLayoutComponent(BorderLayout.CENTER) == center && bar.getWidth() > 0) {
+                int limit = (int) Math.floor(bar.getWidth() * MAX_TITLE_BAR_WIDTH_RATIO);
+                if (center.getWidth() > 0) {
+                    limit = Math.min(limit, center.getWidth() - 12);
+                }
+                return Math.max(MIN_BUTTON_WIDTH, limit);
+            }
         }
-
-        int titleBarWidth = titleBarWidth();
-        if (titleBarWidth > 0) {
-            int titleBarMax = (int) Math.floor(titleBarWidth * MAX_TITLE_BAR_WIDTH_RATIO);
-            max = Math.min(max, Math.max(MIN_BUTTON_WIDTH, titleBarMax));
-        }
-
-        return Math.max(MIN_BUTTON_WIDTH, max);
-    }
-
-    private int titleBarWidth() {
-        Container parent = getParent();
-        if (parent != null && parent.getParent() != null && parent.getParent().getWidth() > 0) {
-            return parent.getParent().getWidth();
-        }
-
-        Window window = SwingUtilities.getWindowAncestor(this);
-        return window != null ? window.getWidth() : 0;
+        return FALLBACK_MAX_BUTTON_WIDTH;
     }
 
     private Font modelNameFont() {

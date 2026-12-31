@@ -10,8 +10,12 @@ import com.github.drafael.chat4j.util.Fonts;
 import com.github.drafael.chat4j.util.TitleBarUiSupport;
 import java.awt.CardLayout;
 import java.awt.Cursor;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -25,10 +29,14 @@ import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JMenu;
+import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JToggleButton;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
 import static java.util.Collections.emptyList;
@@ -45,6 +53,8 @@ final class AgentModeBar extends JPanel {
     private final JToggleButton chat = new JToggleButton();
     private final JToggleButton agent = new JToggleButton();
     private final JButton picker = new JButton();
+    private final JMenu agentsMenu = new JMenu("Agents");
+    private JMenu modelsMenu;
     private final JButton refresh = new JButton("Refresh");
     private final JLabel status = new JLabel();
     private final CardLayout layout = new CardLayout();
@@ -70,7 +80,7 @@ final class AgentModeBar extends JPanel {
             Runnable changed,
             Supplier<List<AgentInstallation>> discovery
     ) {
-        super(new FlowLayout(FlowLayout.CENTER, 4, 0));
+        super(new GridBagLayout());
         this.input = input;
         this.startNew = startNew;
         this.canChange = canChange;
@@ -95,18 +105,35 @@ final class AgentModeBar extends JPanel {
         add(toggle);
         picker.putClientProperty("JButton.buttonType", "borderless");
         picker.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        picker.setHorizontalAlignment(SwingConstants.LEADING);
+        picker.setMargin(new Insets(0, 7, 0, 7));
         picker.setIconTextGap(6);
         Fonts.apply(picker, Font.BOLD, Fonts.SIZE_BODY);
         selectors.setOpaque(false);
         selectors.add(modelPicker, "chat");
         selectors.add(picker, "agent");
-        add(selectors);
+        selectors.setMinimumSize(new Dimension());
+        var slot = new GridBagConstraints();
+        slot.fill = GridBagConstraints.BOTH;
+        slot.weightx = 1;
+        slot.weighty = 1;
+        slot.insets = new Insets(0, 4, 0, 4);
+        add(selectors, slot);
         add(status);
         add(refresh);
         input.hideLegacyAgentControls();
         subscription = AgentDiscovery.onChange(() -> SwingUtilities.invokeLater(this::discover));
         render();
         discover();
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        Dimension size = super.getPreferredSize();
+        if (getParent() != null && getParent().getWidth() > 0) {
+            size.width = Math.min(size.width, getParent().getWidth());
+        }
+        return size;
     }
 
     void discover() {
@@ -157,14 +184,38 @@ final class AgentModeBar extends JPanel {
         }
     }
 
+    void installMenu(JMenuBar bar, JMenu models) {
+        modelsMenu = models;
+        if (agentsMenu.getParent() != bar) {
+            // Provider refreshes continue updating the original Model menu while it is hidden.
+            agentsMenu.setVisible(agentic());
+            bar.add(agentsMenu, bar.getComponentIndex(models) + 1);
+        }
+        updateMenus();
+    }
+
+    private void updateMenus() {
+        if (modelsMenu == null) {
+            return;
+        }
+        modelsMenu.setVisible(!agentic());
+        agentsMenu.setVisible(agentic());
+        agentsMenu.removeAll();
+        if (agentic()) {
+            installations.forEach(item -> agentsMenu.add(agentOption(item)));
+        }
+    }
+
+    private JMenuItem agentOption(AgentInstallation item) {
+        var option = new JRadioButtonMenuItem(item.displayName(), AgentIcons.forAgent(item.id()), item.id().equals(agentId));
+        option.setToolTipText(item.executable().toString());
+        option.addActionListener(e -> select(item.id(), workspace));
+        return option;
+    }
+
     private void showAgents() {
         var menu = new JPopupMenu();
-        for (AgentInstallation item : installations) {
-            var option = new JMenuItem(item.displayName(), AgentIcons.forAgent(item.id()));
-            option.setToolTipText(item.executable().toString());
-            option.addActionListener(e -> select(item.id(), workspace));
-            menu.add(option);
-        }
+        installations.forEach(item -> menu.add(agentOption(item)));
         menu.show(picker, 0, picker.getHeight());
     }
 
@@ -256,6 +307,7 @@ final class AgentModeBar extends JPanel {
         agent.setEnabled(mutable);
         chat.setEnabled(mutable);
         picker.setEnabled(mutable && available());
+        agentsMenu.setEnabled(picker.isEnabled());
     }
 
     private void render() {
@@ -264,6 +316,7 @@ final class AgentModeBar extends JPanel {
         chat.setSelected(!agentic());
         agent.setSelected(agentic());
         layout.show(selectors, agentic() ? "agent" : "chat");
+        updateMenus();
         picker.setText(legacy ? "Legacy Agent" : selected == null ? "Agent unavailable" : selected.displayName() + " ▾");
         picker.setIcon(agentId == null ? null : AgentIcons.forAgent(agentId));
         String tooltip = selected == null ? null : selected.executable().toString();

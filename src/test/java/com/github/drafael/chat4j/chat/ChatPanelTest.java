@@ -3857,6 +3857,86 @@ class ChatPanelTest {
     }
 
     @Test
+    @DisplayName("The Agents menu selects the same target as the picker and returns the original Model menu in Chat")
+    void installAgentMenu_switchingModes_preservesModelsAndSynchronizesAgentSelection() throws Exception {
+        var repository = mock(ConversationRepository.class);
+        var pi = new AgentInstallation("pi", "Pi", tempDir.resolve("pi"), List.of("--mode", "rpc"));
+        var codex = new AgentInstallation("codex", "Codex", tempDir.resolve("codex"), List.of("app-server"));
+        var selector = callOnEdt(() -> subject.installAgentSelector(repository, () -> false, () -> List.of(pi, codex)));
+        awaitCondition(5, TimeUnit.SECONDS, () -> callOnEdt(subject::canToggleMode));
+
+        runOnEdt(() -> {
+            var bar = new JMenuBar();
+            var models = bar.add(new JMenu("Model"));
+            var originalModel = models.add("Saved model");
+            bar.add(new JMenu("Font"));
+            subject.installAgentMenu(bar, models);
+            subject.installAgentMenu(bar, models);
+            assertThat(bar.getMenuCount()).isEqualTo(3);
+            var agents = bar.getMenu(1);
+            assertThat(agents.getText()).isEqualTo("Agents");
+            assertThat(agents.isVisible()).isFalse();
+            assertThat(models.isVisible()).isTrue();
+
+            subject.toggleMode();
+            assertThat(models.isVisible()).isFalse();
+            assertThat(agents.isVisible()).isTrue();
+            assertThat(agents.getItemCount()).isEqualTo(2);
+            assertThat(agents.getItem(0).isSelected()).isTrue();
+            assertThat(agents.getItem(1).getIcon()).isSameAs(AgentIcons.forAgent("codex"));
+            agents.getItem(1).doClick(0);
+            assertThat(agents.getItem(1).isSelected()).isTrue();
+            assertThat(agents.getItem(0).isSelected()).isFalse();
+            var picker = findComponents(selector, JButton.class).stream()
+                    .filter(button -> "Codex ▾".equals(button.getText())).findFirst().orElseThrow();
+            assertThat(picker.getHorizontalAlignment()).isEqualTo(SwingConstants.LEADING);
+
+            subject.setConversationLoading(true);
+            assertThat(agents.isEnabled()).isFalse();
+            subject.setConversationLoading(false);
+            subject.toggleMode();
+            assertThat(agents.isVisible()).isFalse();
+            assertThat(models.isVisible()).isTrue();
+            assertThat(models.getItem(0)).isSameAs(originalModel);
+        });
+    }
+
+    @Test
+    @DisplayName("The selector uses available title bar width, not the previous card width")
+    void installAgentSelector_resizingTitleBar_keepsControlsInsideAndRestoresFullModelName() throws Exception {
+        var repository = mock(ConversationRepository.class);
+        var pi = new AgentInstallation("pi", "Pi", tempDir.resolve("pi"), List.of("--mode", "rpc"));
+        var selector = callOnEdt(() -> subject.installAgentSelector(repository, () -> false, () -> List.of(pi)));
+        awaitCondition(5, TimeUnit.SECONDS, () -> callOnEdt(subject::canToggleMode));
+
+        runOnEdt(() -> {
+            var model = subject.getModelSelectorButton();
+            model.setSelection("Anthropic", "claude-sonnet-4-6");
+            var title = new JPanel(new BorderLayout());
+            var center = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 2));
+            center.add(selector);
+            title.add(center, BorderLayout.CENTER);
+            for (String side : List.of(BorderLayout.WEST, BorderLayout.EAST)) {
+                title.add(Box.createHorizontalStrut(166), side);
+            }
+            for (int width : List.of(1160, 600, 1160)) {
+                title.setSize(width, 32);
+                title.doLayout();
+                center.doLayout();
+                selector.doLayout();
+                model.getParent().doLayout();
+                assertThat(selector.getX()).isNotNegative();
+                assertThat(selector.getWidth()).isLessThanOrEqualTo(center.getWidth());
+                assertThat(model.getWidth()).isPositive();
+                assertThat(model.getHeight()).isPositive();
+                if (width == 1160) {
+                    assertThat(model.getWidth()).isGreaterThan(180).isEqualTo(model.getPreferredSize().width);
+                }
+            }
+        });
+    }
+
+    @Test
     @DisplayName("An installed ACP agent handles two turns without a provider and restores ordered redacted activity")
     void onSend_withoutProvider_usesConversationAgentAndRestoresActivity() throws Exception {
         var workspace = Files.createDirectory(tempDir.resolve("agent workspace"));

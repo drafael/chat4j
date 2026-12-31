@@ -660,13 +660,14 @@ public class MainFrame extends JFrame {
             }));
             voskModelManagementService.refreshAsync();
             whisperModelManagementService.refreshAsync();
+            JComponent selector = chatPanel.installAgentSelector(conversationRepo, this::startNewChat, AgentDiscovery::discover);
             applyProviderSettings();
             applyGeneralSettings();
             UIManager.addPropertyChangeListener(lookAndFeelListener);
 
             MainFrameTitleBarFactory.TitleBar titleBar = titleBarFactory.create(
                     MainFrame.class,
-                    chatPanel.installAgentSelector(conversationRepo, this::startNewChat, AgentDiscovery::discover),
+                    selector,
                     chatPanel.getRenderTogglePanel(),
                     this::toggleSidebar,
                     this::openChatSearch,
@@ -2780,6 +2781,7 @@ public class MainFrame extends JFrame {
                 themeMenuState::setThemesMenuBuilt,
                 fontMenuState::setFontMenuBuilt
         );
+        chatPanel.installAgentMenu(topMenusState.modelMenuBar(), boundMenusState.modelsMenu());
         installPdfExportMenuItem();
     }
 
