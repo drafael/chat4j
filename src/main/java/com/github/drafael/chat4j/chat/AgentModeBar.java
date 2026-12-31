@@ -223,14 +223,23 @@ final class AgentModeBar extends JPanel {
         return option;
     }
 
-    private void showAgents() {
+    boolean canSwitchAgent() {
+        return agentic() && canChange.getAsBoolean()
+                && installations.stream().anyMatch(item -> !item.id().equals(agentId));
+    }
+
+    void showAgents() {
         var menu = new JPopupMenu();
         installations.forEach(item -> menu.add(agentOption(item, false)));
         menu.show(picker, 0, picker.getHeight());
     }
 
+    boolean canChooseWorkspace() {
+        return canChange.getAsBoolean() && selected() != null;
+    }
+
     void chooseWorkspace() {
-        if (!canChange.getAsBoolean() || selected() == null) {
+        if (!canChooseWorkspace()) {
             return;
         }
         var chooser = new SystemFileChooser();

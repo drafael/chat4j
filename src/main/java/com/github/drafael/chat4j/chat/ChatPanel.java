@@ -53,6 +53,7 @@ import com.github.drafael.chat4j.persistence.conversation.ConversationPersistenc
 import com.github.drafael.chat4j.persistence.conversation.ConversationRepository;
 import com.github.drafael.chat4j.persistence.model.ModelFavoritesService;
 import com.github.drafael.chat4j.persistence.model.ProviderModelCacheService;
+import com.github.drafael.chat4j.prompts.CommandCenterAction;
 import com.github.drafael.chat4j.provider.api.Message;
 import com.github.drafael.chat4j.provider.api.ProviderService;
 import com.github.drafael.chat4j.provider.api.ReasoningLevel;
@@ -5955,6 +5956,24 @@ public class ChatPanel extends JPanel {
 
     public boolean canToggleMode() {
         return modeBar != null && modeBar.available() && canChangeMode();
+    }
+
+    public List<CommandCenterAction> modeCommands() {
+        if (isAgentic()) {
+            return List.of(
+                    new CommandCenterAction("Switch to Chat", this::toggleMode, () -> isAgentic() && canToggleMode()),
+                    new CommandCenterAction("Switch agent", modeBar::showAgents, modeBar::canSwitchAgent),
+                    new CommandCenterAction("Choose workspace", modeBar::chooseWorkspace, modeBar::canChooseWorkspace)
+            );
+        }
+        return List.of(
+                new CommandCenterAction("Switch to Agentic", this::toggleMode, () -> !isAgentic() && canToggleMode()),
+                new CommandCenterAction(
+                        "Switch selected model",
+                        this::showModelPopupCentered,
+                        () -> !isAgentic() && inputBar.isEnabled() && !isSpeechToTextActive()
+                )
+        );
     }
 
     public void toggleMode() {

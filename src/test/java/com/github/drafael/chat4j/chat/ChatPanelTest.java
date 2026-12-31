@@ -60,6 +60,7 @@ import com.github.drafael.chat4j.persistence.model.ModelFavoritesService;
 import com.github.drafael.chat4j.persistence.model.ProviderModelCache;
 import com.github.drafael.chat4j.persistence.model.ProviderModelCacheService;
 import com.github.drafael.chat4j.persistence.settings.SettingsRepository;
+import com.github.drafael.chat4j.prompts.CommandCenterAction;
 import com.github.drafael.chat4j.provider.registry.ProviderRegistry;
 import com.github.drafael.chat4j.provider.support.ProviderAttachmentSupport;
 import com.github.drafael.chat4j.provider.support.ApiTokenVault;
@@ -3855,6 +3856,33 @@ class ChatPanelTest {
             var icons = List.of("opencode", "pi", "copilot", "codex", "gemini", "claude").stream()
                     .map(AgentIcons::forAgent).toList();
             assertThat(icons).doesNotContainNull().doesNotHaveDuplicates();
+        });
+    }
+
+    @Test
+    @DisplayName("The command center offers only the active mode's available selectors")
+    void modeCommands_switchingModes_updatesTargetsAndRejectsStaleActions() throws Exception {
+        var repository = mock(ConversationRepository.class);
+        var pi = new AgentInstallation("pi", "Pi", tempDir.resolve("pi"), List.of("--mode", "rpc"));
+        var codex = new AgentInstallation("codex", "Codex", tempDir.resolve("codex"), List.of("app-server"));
+        runOnEdt(() -> subject.installAgentSelector(repository, () -> false, () -> List.of(pi, codex)));
+        awaitCondition(5, TimeUnit.SECONDS, () -> callOnEdt(subject::canToggleMode));
+
+        runOnEdt(() -> {
+            var chat = subject.modeCommands();
+            assertThat(chat).filteredOn(CommandCenterAction::isVisible).extracting(CommandCenterAction::title)
+                    .containsExactly("Switch to Agentic", "Switch selected model");
+            chat.getFirst().action().run();
+            assertThat(chat).noneMatch(CommandCenterAction::isVisible);
+            var agentic = subject.modeCommands();
+            assertThat(agentic).filteredOn(CommandCenterAction::isVisible).extracting(CommandCenterAction::title)
+                    .containsExactly("Switch to Chat", "Switch agent", "Choose workspace");
+            subject.setConversationLoading(true);
+            assertThat(agentic).noneMatch(CommandCenterAction::isVisible);
+            subject.setConversationLoading(false);
+            agentic.getFirst().action().run();
+            assertThat(agentic).noneMatch(CommandCenterAction::isVisible);
+            assertThat(subject.isAgentic()).isFalse();
         });
     }
 

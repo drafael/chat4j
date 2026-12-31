@@ -2257,6 +2257,7 @@ public class MainFrame extends JFrame {
                     this,
                     promptCatalogRepo,
                     this::commandCenterActions,
+                    () -> !chatPanel.isAgentic(),
                     this::invokePromptTemplate
             );
         }
@@ -2265,7 +2266,7 @@ public class MainFrame extends JFrame {
 
     private List<CommandCenterAction> commandCenterActions() {
         String shortcut = menuShortcutSymbol();
-        return List.of(
+        var actions = new ArrayList<>(List.of(
                 new CommandCenterAction("New chat", this::newChat, this::canUseCommandCenterAction, "%sN".formatted(shortcut)),
                 new CommandCenterAction("Search chats", () -> openChatSearch(null), this::canUseCommandCenterAction, "%s⇧F".formatted(shortcut)),
                 new CommandCenterAction(
@@ -2283,19 +2284,11 @@ public class MainFrame extends JFrame {
                         chatPanel::requestClearChat,
                         () -> canUseCommandCenterAction() && chatPanel.canClearChat()
                 ),
-                new CommandCenterAction("Toggle sidebar", this::toggleSidebar, this::canUseCommandCenterAction, "%sB".formatted(shortcut)),
-                new CommandCenterAction(
-                        "Switch Chat / Agentic",
-                        chatPanel::toggleMode,
-                        () -> canUseCommandCenterAction() && chatPanel.canToggleMode()
-                ),
-                new CommandCenterAction(
-                        "Switch selected model",
-                        chatPanel::showModelPopupCentered,
-                        () -> !chatPanel.isAgentic() && canUseCommandCenterAction()
-                ),
-                new CommandCenterAction("Open settings", this::openSettings, this::canUseCommandCenterAction, "%s,".formatted(shortcut))
-        );
+                new CommandCenterAction("Toggle sidebar", this::toggleSidebar, this::canUseCommandCenterAction, "%sB".formatted(shortcut))
+        ));
+        actions.addAll(chatPanel.modeCommands());
+        actions.add(new CommandCenterAction("Open settings", this::openSettings, this::canUseCommandCenterAction, "%s,".formatted(shortcut)));
+        return actions;
     }
 
     private String menuShortcutSymbol() {

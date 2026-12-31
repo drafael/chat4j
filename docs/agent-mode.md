@@ -12,6 +12,8 @@ Use **Chat** for a provider-backed conversation. Use **Agentic** to give a task 
 4. Start a new chat. Select **Agentic** in the title bar, choose the agent and select **Choose workspace**. The switch appears only when Chat4J finds a supported launcher. No Chat4J provider is required.
 5. Enter a text task and send it. Chat4J initializes the agent before accepting the draft. It saves the message and binds the agent session before sending the task. Remove attachments and Chat skills before switching modes.
 
+Press **⌘P** on macOS or **Ctrl+P** on Windows and Linux to open the command center. In Agentic, use **Choose workspace** or **Switch agent** if another agent is available. Switch to Chat to use prompt templates or select a model.
+
 These integrations are experimental. CLI versions, authentication and permission behavior vary.
 
 | Agent | Launch route |
