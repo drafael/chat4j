@@ -15,8 +15,14 @@ import com.github.drafael.chat4j.provider.api.Role;
 import com.github.drafael.chat4j.provider.api.content.AttachmentRef;
 import com.github.drafael.chat4j.provider.api.content.FilePart;
 import com.github.drafael.chat4j.provider.api.content.TextPart;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -29,6 +35,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -284,6 +292,92 @@ class PersistenceBackendMigrationServiceTest {
         assertThat(settingsRepo.get("chat.storage.backend.pending")).contains("invalid-backend");
         assertThat(storagePaths.sqliteDatabaseFile()).doesNotExist();
         assertThat(storagePaths.h2DatabaseFile()).exists();
+    }
+
+    @ParameterizedTest
+    @EnumSource(StorageBackend.class)
+    @DisplayName("Copy executes a long message history in multiple nonempty JDBC batches")
+    void copyData_whenHistoryIsLarge_executesMultipleMessageBatches(StorageBackend sourceBackend) throws Exception {
+        StorageBackend targetBackend = sourceBackend == StorageBackend.H2 ? StorageBackend.SQLITE : StorageBackend.H2;
+        MigrationFixture fixture = createMigrationFixture(sourceBackend);
+        DataSource source = PersistenceDataSourceFactory.create(storagePaths, sourceBackend);
+        SqlDialect sourceDialect = SqlDialects.forBackend(sourceBackend);
+        int messageCount = 1031;
+        try (var connection = source.getConnection();
+             var insert = connection.prepareStatement(
+                     """
+                     INSERT INTO messages (id, conversation_id, role, content, content_json, meta_json, created_at, ordinal)
+                     SELECT ?, conversation_id, role, content, content_json, meta_json, created_at, ?
+                     FROM messages WHERE id = ?
+                     """
+             )) {
+            sourceDialect.bindUuid(insert, 3, fixture.messageIds().getFirst());
+            for (int ordinal = 3; ordinal <= messageCount; ordinal++) {
+                sourceDialect.bindUuid(insert, 1, new UUID(0, ordinal));
+                insert.setInt(2, ordinal);
+                insert.addBatch();
+            }
+            insert.executeBatch();
+        }
+        DataSource target = PersistenceDataSourceFactory.create(storagePaths, targetBackend, true);
+        SqlDialect targetDialect = SqlDialects.forBackend(targetBackend);
+        new DatabaseBootstrap(storagePaths, target, targetDialect).init();
+        List<Integer> batchSizes = new ArrayList<>();
+        var subject = new PersistenceBackendMigrationService(storagePaths, settingsRepo);
+        // Observe the JDBC calls at the copy boundary without changing the service API.
+        var copy = PersistenceBackendMigrationService.class.getDeclaredMethod(
+                "copyData", DataSource.class, SqlDialect.class, DataSource.class, SqlDialect.class
+        );
+        copy.setAccessible(true);
+
+        copy.invoke(subject, source, sourceDialect, recordMessageBatches(target, batchSizes), targetDialect);
+
+        assertThat(batchSizes).hasSizeGreaterThan(1).hasSizeLessThan(messageCount).allMatch(size -> size > 0);
+        assertThat(batchSizes.stream().mapToInt(Integer::intValue).sum()).isEqualTo(messageCount);
+        try (var connection = target.getConnection();
+             var select = connection.prepareStatement("SELECT id FROM messages WHERE ordinal = ?")) {
+            select.setInt(1, messageCount);
+            try (var rows = select.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                assertThat(targetDialect.readUuid(rows, "id")).isEqualTo(new UUID(0, messageCount));
+                assertThat(rows.next()).isFalse();
+            }
+        }
+    }
+
+    private DataSource recordMessageBatches(DataSource target, List<Integer> batchSizes) {
+        return jdbcProxy(DataSource.class, (proxy, method, args) -> {
+            Object result = invokeJdbc(target, method, args);
+            if (result instanceof Connection connection) {
+                return jdbcProxy(Connection.class, (connectionProxy, connectionMethod, connectionArgs) -> {
+                    Object statement = invokeJdbc(connection, connectionMethod, connectionArgs);
+                    if (statement instanceof PreparedStatement insert
+                            && connectionArgs[0] instanceof String sql && sql.startsWith("INSERT INTO messages ")) {
+                        return jdbcProxy(PreparedStatement.class, (insertProxy, insertMethod, insertArgs) -> {
+                            Object updateCounts = invokeJdbc(insert, insertMethod, insertArgs);
+                            if (insertMethod.getName().equals("executeBatch")) {
+                                batchSizes.add(((int[]) updateCounts).length);
+                            }
+                            return updateCounts;
+                        });
+                    }
+                    return statement;
+                });
+            }
+            return result;
+        });
+    }
+
+    private <T> T jdbcProxy(Class<T> type, InvocationHandler handler) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
+    }
+
+    private Object invokeJdbc(Object delegate, Method method, Object[] args) throws Throwable {
+        try {
+            return method.invoke(delegate, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
     }
 
     private void assertThatSqliteConversationWasMigrated(StorageBackend activeBackend, UUID conversationId) throws Exception {

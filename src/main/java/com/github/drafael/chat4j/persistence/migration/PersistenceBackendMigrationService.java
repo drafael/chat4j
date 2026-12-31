@@ -33,6 +33,7 @@ import org.apache.commons.lang3.exception.ExceptionUtils;
 @Slf4j
 public class PersistenceBackendMigrationService {
 
+    private static final int COPY_BATCH_SIZE = 256;
     private static final DateTimeFormatter BACKUP_TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss");
     private static final DateTimeFormatter SQLITE_TIMESTAMP_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
@@ -80,7 +81,7 @@ public class PersistenceBackendMigrationService {
             log.info("Completed chat storage migration: {} -> {}", sourceBackend, targetBackend);
             return targetBackend;
         } catch (SQLException | IOException | RuntimeException e) {
-            log.warn("Chat storage migration failed: {}", ExceptionUtils.getMessage(e));
+            log.warn("Chat storage migration failed: {} -> {}", sourceBackend, targetBackend);
             cleanupStagedFilesSafely(targetBackend, e);
             throw e;
         }
@@ -153,6 +154,7 @@ public class PersistenceBackendMigrationService {
                 """
              )
         ) {
+            var batch = new CopyBatch(insert);
             while (rows.next()) {
                 targetDialect.bindUuid(insert, 1, sourceDialect.readUuid(rows, "id"));
                 insert.setString(2, rows.getString("title"));
@@ -166,9 +168,9 @@ public class PersistenceBackendMigrationService {
                 insert.setString(10, rows.getString("reasoning_level"));
                 bindNullableBoolean(insert, 11, rows, "web_search_enabled");
                 insert.setString(12, rows.getString("web_search_option"));
-                insert.addBatch();
+                batch.add();
             }
-            insert.executeBatch();
+            batch.flush();
         }
     }
 
@@ -193,6 +195,7 @@ public class PersistenceBackendMigrationService {
                 """
              )
         ) {
+            var batch = new CopyBatch(insert);
             while (rows.next()) {
                 targetDialect.bindUuid(insert, 1, sourceDialect.readUuid(rows, "id"));
                 targetDialect.bindUuid(insert, 2, sourceDialect.readUuid(rows, "conversation_id"));
@@ -202,9 +205,9 @@ public class PersistenceBackendMigrationService {
                 insert.setString(6, rows.getString("meta_json"));
                 insert.setLong(7, rows.getLong("created_at"));
                 insert.setInt(8, rows.getInt("ordinal"));
-                insert.addBatch();
+                batch.add();
             }
-            insert.executeBatch();
+            batch.flush();
         }
     }
 
@@ -229,6 +232,7 @@ public class PersistenceBackendMigrationService {
                 """
              )
         ) {
+            var batch = new CopyBatch(insert);
             while (rows.next()) {
                 targetDialect.bindUuid(insert, 1, sourceDialect.readUuid(rows, "id"));
                 insert.setString(2, rows.getString("storage_path"));
@@ -242,9 +246,9 @@ public class PersistenceBackendMigrationService {
                 }
                 insert.setString(6, rows.getString("sha256"));
                 bindTimestamp(targetDialect, insert, 7, rows.getTimestamp("created_at"));
-                insert.addBatch();
+                batch.add();
             }
-            insert.executeBatch();
+            batch.flush();
         }
     }
 
@@ -269,13 +273,39 @@ public class PersistenceBackendMigrationService {
                 """
              )
         ) {
+            var batch = new CopyBatch(insert);
             while (rows.next()) {
                 targetDialect.bindUuid(insert, 1, sourceDialect.readUuid(rows, "message_id"));
                 targetDialect.bindUuid(insert, 2, sourceDialect.readUuid(rows, "attachment_id"));
                 insert.setInt(3, rows.getInt("part_index"));
-                insert.addBatch();
+                batch.add();
             }
-            insert.executeBatch();
+            batch.flush();
+        }
+    }
+
+    private static final class CopyBatch {
+        private final PreparedStatement statement;
+        private int pending;
+
+        private CopyBatch(PreparedStatement statement) {
+            this.statement = statement;
+        }
+
+        private void add() throws SQLException {
+            statement.addBatch();
+            pending++;
+            if (pending == COPY_BATCH_SIZE) {
+                flush();
+            }
+        }
+
+        private void flush() throws SQLException {
+            if (pending > 0) {
+                statement.executeBatch();
+                statement.clearBatch();
+                pending = 0;
+            }
         }
     }
 
