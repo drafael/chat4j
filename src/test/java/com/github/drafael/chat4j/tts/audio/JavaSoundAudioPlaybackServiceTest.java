@@ -18,8 +18,44 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class JavaSoundAudioPlaybackServiceTest {
+
+    @Test
+    @DisplayName("WAV media type routes to a clip even with an MP3 parameter and fallback")
+    void play_wavWithMp3Parameter_usesClip() throws Exception {
+        Clip clip = completingClip();
+        Player player = mock(Player.class);
+        var factory = mock(JavaSoundAudioPlaybackService.PlaybackResourceFactory.class);
+        when(factory.createClip()).thenReturn(clip);
+        when(factory.createPlayer(any(byte[].class))).thenReturn(player);
+        var subject = new JavaSoundAudioPlaybackService(factory);
+        var audio = new TextToSpeechAudio(wavAudio().bytes(), " AuDiO/VnD.WaVe ; name=sample.mp3", "mp3");
+
+        subject.play(audio);
+
+        verify(clip).start();
+        verify(factory, never()).createPlayer(any(byte[].class));
+    }
+
+    @Test
+    @DisplayName("Mixed-case MP3 fallback routes to the MP3 player despite a WAV parameter")
+    void play_unknownMediaTypeWithMp3Fallback_usesPlayer() throws Exception {
+        Player player = mock(Player.class);
+        Clip clip = completingClip();
+        var factory = mock(JavaSoundAudioPlaybackService.PlaybackResourceFactory.class);
+        when(factory.createPlayer(any(byte[].class))).thenReturn(player);
+        // Valid WAV bytes let the clip route complete if selected incorrectly.
+        when(factory.createClip()).thenReturn(clip);
+        var subject = new JavaSoundAudioPlaybackService(factory);
+        var audio = new TextToSpeechAudio(wavAudio().bytes(), "application/octet-stream; name=sample.wav", " Mp3 ");
+
+        subject.play(audio);
+
+        verify(player).play();
+        verify(factory, never()).createClip();
+    }
 
     @Test
     @DisplayName("A superseded clip cannot register after a newer playback claims ownership")
