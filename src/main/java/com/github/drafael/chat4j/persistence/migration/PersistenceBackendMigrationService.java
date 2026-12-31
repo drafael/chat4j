@@ -24,6 +24,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import javax.sql.DataSource;
 import lombok.NonNull;
@@ -359,10 +360,7 @@ public class PersistenceBackendMigrationService {
                 .equals(orderedConversationMetadata(targetDataSource, targetDialect))) {
             throw new IllegalStateException("Migration verification failed for conversation metadata");
         }
-        if (!orderedMessageIdentity(sourceDataSource, sourceDialect)
-                .equals(orderedMessageIdentity(targetDataSource, targetDialect))) {
-            throw new IllegalStateException("Migration verification failed for ordered message identity");
-        }
+        verifyOrderedMessages(sourceDataSource, sourceDialect, targetDataSource, targetDialect);
         if (!orderedAttachmentLinks(sourceDataSource, sourceDialect)
                 .equals(orderedAttachmentLinks(targetDataSource, targetDialect))) {
             throw new IllegalStateException("Migration verification failed for ordered attachment links");
@@ -425,21 +423,44 @@ public class PersistenceBackendMigrationService {
         return value.withNano(value.getNano() / 1_000_000 * 1_000_000);
     }
 
-    private List<String> orderedMessageIdentity(DataSource dataSource, SqlDialect dialect) throws SQLException {
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(
-                     "SELECT conversation_id, id, ordinal, created_at FROM messages ORDER BY conversation_id, ordinal"
-             ); ResultSet rows = statement.executeQuery()) {
-            var values = new ArrayList<String>();
-            while (rows.next()) {
-                values.add("%s|%s|%d|%d".formatted(
-                        dialect.readUuid(rows, "conversation_id"),
-                        dialect.readUuid(rows, "id"),
-                        rows.getInt("ordinal"),
-                        rows.getLong("created_at")
-                ));
+    private void verifyOrderedMessages(
+            DataSource sourceDataSource,
+            SqlDialect sourceDialect,
+            DataSource targetDataSource,
+            SqlDialect targetDialect
+    ) throws SQLException {
+        // Both databases enforce a unique ordinal within each conversation.
+        String sql = """
+                SELECT conversation_id, id, ordinal, created_at, role, content, content_json, meta_json
+                FROM messages
+                ORDER BY conversation_id, ordinal
+                """;
+        try (Connection source = sourceDataSource.getConnection();
+             Connection target = targetDataSource.getConnection();
+             PreparedStatement sourceQuery = source.prepareStatement(sql);
+             PreparedStatement targetQuery = target.prepareStatement(sql);
+             ResultSet sourceRows = sourceQuery.executeQuery();
+             ResultSet targetRows = targetQuery.executeQuery()
+        ) {
+            while (sourceRows.next()) {
+                if (!targetRows.next()
+                        || !Objects.equals(sourceDialect.readUuid(sourceRows, "conversation_id"),
+                                targetDialect.readUuid(targetRows, "conversation_id"))
+                        || !Objects.equals(sourceDialect.readUuid(sourceRows, "id"), targetDialect.readUuid(targetRows, "id"))
+                        || sourceRows.getLong("ordinal") != targetRows.getLong("ordinal")
+                        || sourceRows.getLong("created_at") != targetRows.getLong("created_at")) {
+                    throw new IllegalStateException("Migration verification failed for ordered message identity");
+                }
+                if (!Objects.equals(sourceRows.getString("role"), targetRows.getString("role"))
+                        || !Objects.equals(sourceRows.getString("content"), targetRows.getString("content"))
+                        || !Objects.equals(sourceRows.getString("content_json"), targetRows.getString("content_json"))
+                        || !Objects.equals(sourceRows.getString("meta_json"), targetRows.getString("meta_json"))) {
+                    throw new IllegalStateException("Migration verification failed for ordered message payload");
+                }
             }
-            return List.copyOf(values);
+            if (targetRows.next()) {
+                throw new IllegalStateException("Migration verification failed for ordered message identity");
+            }
         }
     }
 

@@ -36,9 +36,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PersistenceBackendMigrationServiceTest {
 
@@ -383,6 +385,64 @@ class PersistenceBackendMigrationServiceTest {
                 assertThat(targetDialect.readUuid(rows, "id")).isEqualTo(new UUID(0, messageCount));
                 assertThat(rows.next()).isFalse();
             }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "H2, role, USER, ASSISTANT",
+            "SQLITE, role, USER, ASSISTANT",
+            "H2, content, café, cafe\u0301",
+            "SQLITE, content, café, cafe\u0301",
+            "H2, content_json, '{\"text\":\"雪\"}', '{ \"text\": \"雪\" }'",
+            "SQLITE, content_json, '{\"text\":\"雪\"}', '{ \"text\": \"雪\" }'",
+            "H2, meta_json, '{\"tag\":1}', '{\"tag\":2}'",
+            "SQLITE, meta_json, '{\"tag\":1}', '{\"tag\":2}'",
+            "H2, meta_json, , ''",
+            "SQLITE, meta_json, '', "
+    })
+    @DisplayName("Migration verification rejects a changed message payload without reporting its values")
+    void verifyMigration_whenMessagePayloadChanges_rejectsStagedDatabase(
+            StorageBackend sourceBackend, String column, String original, String changed
+    ) throws Exception {
+        StorageBackend targetBackend = sourceBackend == StorageBackend.H2 ? StorageBackend.SQLITE : StorageBackend.H2;
+        MigrationFixture fixture = createMigrationFixture(sourceBackend);
+        DataSource source = PersistenceDataSourceFactory.create(storagePaths, sourceBackend);
+        SqlDialect sourceDialect = SqlDialects.forBackend(sourceBackend);
+        DataSource target = PersistenceDataSourceFactory.create(storagePaths, targetBackend, true);
+        SqlDialect targetDialect = SqlDialects.forBackend(targetBackend);
+        new DatabaseBootstrap(storagePaths, target, targetDialect).init();
+        UUID messageId = fixture.messageIds().getLast();
+        updateMessagePayload(source, sourceDialect, messageId, column, original);
+        var subject = new PersistenceBackendMigrationService(storagePaths, settingsRepo);
+        var copy = PersistenceBackendMigrationService.class.getDeclaredMethod(
+                "copyData", DataSource.class, SqlDialect.class, DataSource.class, SqlDialect.class
+        );
+        copy.setAccessible(true);
+        var verify = PersistenceBackendMigrationService.class.getDeclaredMethod(
+                "verifyMigration", DataSource.class, SqlDialect.class, DataSource.class, SqlDialect.class
+        );
+        verify.setAccessible(true);
+
+        copy.invoke(subject, source, sourceDialect, target, targetDialect);
+        verify.invoke(subject, source, sourceDialect, target, targetDialect);
+        updateMessagePayload(target, targetDialect, messageId, column, changed);
+
+        assertThatThrownBy(() -> verify.invoke(subject, source, sourceDialect, target, targetDialect))
+                .isInstanceOf(InvocationTargetException.class)
+                .cause()
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Migration verification failed for ordered message payload");
+    }
+
+    private void updateMessagePayload(
+            DataSource dataSource, SqlDialect dialect, UUID id, String column, String value
+    ) throws SQLException {
+        try (var connection = dataSource.getConnection();
+             var update = connection.prepareStatement("UPDATE messages SET %s = ? WHERE id = ?".formatted(column))) {
+            update.setString(1, value);
+            dialect.bindUuid(update, 2, id);
+            assertThat(update.executeUpdate()).isEqualTo(1);
         }
     }
 
