@@ -2,6 +2,8 @@ package com.github.drafael.chat4j.tts.audio;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,19 +17,22 @@ class TextToSpeechAudioTest {
         assertThat(subject.format()).isEqualTo("mp3");
     }
 
-    @Test
-    @DisplayName("Known audio aliases override fallback regardless of case, whitespace, or parameters")
-    void constructor_knownMediaType_usesCanonicalFormat() {
-        for (String alias : new String[]{"MPEG", "MP3", "X-MPEG", "X-MP3"}) {
-            var subject = new TextToSpeechAudio(null, " AuDiO/" + alias + " ; codec=wav", " AIFF ");
+    @ParameterizedTest
+    @ValueSource(strings = {"MPEG", "MP3", "X-MPEG", "X-MP3"})
+    @DisplayName("MP3 aliases take precedence over a WAV parameter and AIFF fallback")
+    void constructor_mp3Alias_returnsMp3(String alias) {
+        var subject = new TextToSpeechAudio(null, " AuDiO/" + alias + " ; codec=wav", " AIFF ");
 
-            assertThat(subject.format()).as("audio/%s", alias).isEqualTo("mp3");
-        }
-        for (String alias : new String[]{"WAV", "WAVE", "X-WAV", "VND.WAVE"}) {
-            var subject = new TextToSpeechAudio(null, " AuDiO/" + alias + " ; codec=mp3", " MP3 ");
+        assertThat(subject.format()).isEqualTo("mp3");
+    }
 
-            assertThat(subject.format()).as("audio/%s", alias).isEqualTo("wav");
-        }
+    @ParameterizedTest
+    @ValueSource(strings = {"WAV", "WAVE", "X-WAV", "VND.WAVE"})
+    @DisplayName("WAV aliases take precedence over an MP3 parameter and fallback")
+    void constructor_wavAlias_returnsWav(String alias) {
+        var subject = new TextToSpeechAudio(null, " AuDiO/" + alias + " ; codec=mp3", " MP3 ");
+
+        assertThat(subject.format()).isEqualTo("wav");
     }
 
     @Test
