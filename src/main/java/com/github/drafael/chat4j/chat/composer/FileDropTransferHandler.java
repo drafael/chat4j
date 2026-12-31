@@ -15,9 +15,14 @@ import java.util.function.Consumer;
 
 final class FileDropTransferHandler extends TransferHandler {
     private final Consumer<List<Path>> fileDropHandler;
+    private boolean textPasteOnly;
 
     FileDropTransferHandler(Consumer<List<Path>> fileDropHandler) {
         this.fileDropHandler = fileDropHandler;
+    }
+
+    void setTextPasteOnly(boolean textPasteOnly) {
+        this.textPasteOnly = textPasteOnly;
     }
 
     @Override
@@ -45,8 +50,11 @@ final class FileDropTransferHandler extends TransferHandler {
 
     @Override
     public boolean canImport(TransferSupport support) {
+        if (textPasteOnly && support.isDrop()) {
+            return false;
+        }
         if (support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
-            return true;
+            return !textPasteOnly;
         }
         return support.getComponent() instanceof JTextComponent
                 && support.isDataFlavorSupported(DataFlavor.stringFlavor);
@@ -55,6 +63,9 @@ final class FileDropTransferHandler extends TransferHandler {
     @Override
     @SuppressWarnings("unchecked")
     public boolean importData(TransferSupport support) {
+        if (!canImport(support)) {
+            return false;
+        }
         if (support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
             try {
                 List<File> files = (List<File>) support.getTransferable()

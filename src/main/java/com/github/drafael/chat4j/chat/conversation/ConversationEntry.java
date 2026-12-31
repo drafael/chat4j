@@ -4,6 +4,7 @@ import com.github.drafael.chat4j.provider.api.Role;
 import com.github.drafael.chat4j.provider.api.content.ContentPart;
 import com.github.drafael.chat4j.provider.api.content.MessageMeta;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Validate;
 
 import java.util.List;
 
@@ -18,7 +19,9 @@ public record ConversationEntry(
         int messageIndex,
         List<ConversationAttachment> attachments,
         List<ContentPart> parts,
-        MessageMeta meta
+        MessageMeta meta,
+        String agentActivityId,
+        String agentMessageText
 ) {
     public ConversationEntry {
         kind = kind == null ? ConversationEntryKind.MESSAGE : kind;
@@ -28,6 +31,20 @@ public record ConversationEntry(
         attachments = attachments == null ? emptyList() : List.copyOf(attachments);
         parts = parts == null ? emptyList() : List.copyOf(parts);
         meta = meta == null ? MessageMeta.empty() : meta;
+    }
+
+    public ConversationEntry(
+            ConversationEntryKind kind,
+            Role role,
+            String title,
+            String text,
+            boolean collapsed,
+            int messageIndex,
+            List<ConversationAttachment> attachments,
+            List<ContentPart> parts,
+            MessageMeta meta
+    ) {
+        this(kind, role, title, text, collapsed, messageIndex, attachments, parts, meta, null, null);
     }
 
     public ConversationEntry(
@@ -74,16 +91,30 @@ public record ConversationEntry(
             List<ContentPart> parts,
             MessageMeta meta
     ) {
+        return message(role, text, messageIndex, attachments, parts, meta, null);
+    }
+
+    public static ConversationEntry message(
+            Role role,
+            String text,
+            int messageIndex,
+            List<ConversationAttachment> attachments,
+            List<ContentPart> parts,
+            MessageMeta meta,
+            String agentMessageText
+    ) {
         return new ConversationEntry(
                 ConversationEntryKind.MESSAGE,
                 role,
                 "",
-                StringUtils.defaultString(text),
+                text,
                 false,
                 messageIndex,
                 attachments,
                 parts,
-                meta
+                meta,
+                null,
+                agentMessageText
         );
     }
 
@@ -98,6 +129,22 @@ public record ConversationEntry(
                 emptyList(),
                 emptyList(),
                 MessageMeta.empty()
+        );
+    }
+
+    public static ConversationEntry agentActivity(String id, String title, String detail, boolean collapsed) {
+        return new ConversationEntry(
+                ConversationEntryKind.ACTIVITY,
+                Role.ASSISTANT,
+                title,
+                detail,
+                collapsed,
+                -1,
+                emptyList(),
+                emptyList(),
+                MessageMeta.empty(),
+                Validate.notBlank(id, "Agent activity id must not be blank"),
+                null
         );
     }
 

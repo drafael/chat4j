@@ -59,6 +59,10 @@ public class MainFrameConversationRuntimeSettingsCoordinator {
     }
 
     public LoadedRuntimeSettings loadedRuntimeSettings(ConversationRepository.ConversationRecord conversation) {
+        if (conversation != null && conversation.agentId() != null) {
+            // The external selection is restored separately, even when the folder is offline.
+            return new LoadedRuntimeSettings(false, null, false, false);
+        }
         Path projectRoot = null;
         boolean agentEnabled = false;
         if (conversation != null && StringUtils.isNotBlank(conversation.agentProjectRoot())) {

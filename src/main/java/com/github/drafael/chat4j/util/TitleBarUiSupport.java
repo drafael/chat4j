@@ -7,11 +7,14 @@ import org.apache.commons.lang3.Validate;
 
 import javax.swing.Icon;
 import javax.swing.JButton;
+import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Insets;
 import java.net.URL;
 
 public final class TitleBarUiSupport {
@@ -34,6 +37,25 @@ public final class TitleBarUiSupport {
         btn.setHorizontalAlignment(SwingConstants.CENTER);
         btn.setVerticalAlignment(SwingConstants.CENTER);
         return btn;
+    }
+
+    public static void configureToggle(
+            JToggleButton button,
+            String segmentPosition,
+            String tooltip,
+            Icon icon,
+            String accessibleName
+    ) {
+        button.putClientProperty("JButton.buttonType", "segmented");
+        button.putClientProperty("JButton.segmentPosition", segmentPosition);
+        button.setFocusable(false);
+        button.setToolTipText(tooltip);
+        button.getAccessibleContext().setAccessibleName(accessibleName);
+        button.setIcon(icon);
+        button.setMargin(new Insets(2, 8, 2, 8));
+        Fonts.apply(button, Font.PLAIN, Fonts.SIZE_SMALL);
+        button.setPreferredSize(new Dimension(42, 22));
+        button.setMinimumSize(new Dimension(42, 22));
     }
 
     public static Icon loadIcon(@NonNull Class<?> resourceAnchor, String resourcePath) {

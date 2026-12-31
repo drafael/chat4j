@@ -17,6 +17,7 @@ import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +29,8 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 class PromptCommandCenterTest {
 
     private static final Path UNUSED_PROMPTS_FILE = Path.of("unused-prompt-command-center.json");
+
+    private boolean promptsEnabled = true;
 
     @BeforeEach
     void requireGraphicsEnvironment() {
@@ -57,6 +60,50 @@ class PromptCommandCenterTest {
 
                 assertThat(callOnEdt(() -> modelHasTitle(subject, "Second"))).isTrue();
                 assertThat(callOnEdt(() -> modelHasTitle(subject, "First"))).isFalse();
+            } finally {
+                repo.releaseFirst.countDown();
+                joinWorkerIfStarted(repo.firstWorker);
+                joinWorkerIfStarted(repo.secondWorker);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Agentic search excludes Chat templates even when an earlier prompt load completes")
+    void openNear_switchingToAgentic_filtersCachedAndPendingPromptsUntilChatReopens() throws Exception {
+        var repo = new ReorderedPromptCatalogRepo(UNUSED_PROMPTS_FILE);
+        try (CommandCenterFixture fixture = createFixture(repo)) {
+            var subject = fixture.subject();
+            var trigger = trigger();
+            try {
+                runOnEdt(() -> subject.openNear(trigger));
+                assertThat(repo.firstStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                runOnEdt(() -> {
+                    assertThat(modelHasTitle(subject, "Translate")).isTrue();
+                    subject.hidePopup();
+                    promptsEnabled = false;
+                    subject.openNear(trigger);
+                    assertThat(modelTitles(subject)).hasSize(1);
+                    assertThat(modelHasTitle(subject, "Open settings")).isTrue();
+                    assertThat(statusLabel(subject).getText()).isBlank();
+                    var search = (JTextField) readField(subject, "searchField");
+                    search.setText("translate");
+                    assertThat(modelTitles(subject)).isEmpty();
+                    search.setText("");
+                });
+
+                repo.releaseFirst.countDown();
+                joinWorker(repo.firstWorker);
+                assertThat(repo.calls.get()).isEqualTo(1);
+                runOnEdt(() -> {
+                    assertThat(modelTitles(subject)).hasSize(1);
+                    assertThat(modelHasTitle(subject, "Open settings")).isTrue();
+                    subject.hidePopup();
+                    promptsEnabled = true;
+                    subject.openNear(trigger);
+                });
+                awaitWorker(repo.secondStarted, repo.secondWorker);
+                assertThat(callOnEdt(() -> modelHasTitle(subject, "Second"))).isTrue();
             } finally {
                 repo.releaseFirst.countDown();
                 joinWorkerIfStarted(repo.firstWorker);
@@ -343,13 +390,18 @@ class PromptCommandCenterTest {
         }
     }
 
-    private static final class TestPromptCommandCenter extends PromptCommandCenter {
+    private final class TestPromptCommandCenter extends PromptCommandCenter {
         private boolean visible;
         private int toFrontCalls;
 
         private TestPromptCommandCenter(Window owner, PromptCatalogRepo repo) {
-            super(owner, repo, List::of, ignored -> {
-            });
+            super(
+                    owner,
+                    repo,
+                    () -> List.of(new CommandCenterAction("Open settings", () -> {})),
+                    () -> PromptCommandCenterTest.this.promptsEnabled,
+                    ignored -> {}
+            );
         }
 
         @Override

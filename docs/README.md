@@ -20,9 +20,9 @@ Use this page as the canonical entry point for implementation and operational de
   - Copilot and Codex authentication, runtime routing, token storage, and provider-specific troubleshooting.
 
 - [agent-mode.md](agent-mode.md)
-  - Agent Mode behavior, adapter selection, and fallback/runtime rules.
+  - Installed agents, workspace selection, permissions, activity history and session recovery.
 - [mcp.md](mcp.md)
-  - MCP server configuration, credentials, approvals, transports, and lifecycle.
+  - Legacy Chat4J MCP configuration and lifecycle. Installed agents manage their own MCP servers.
 
 - [chat-rendering.md](chat-rendering.md)
   - Swing HTML Renderer, System WebView, JCEF, fallback behavior, math/diagram/chem rendering, packaging, and validation.

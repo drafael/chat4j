@@ -1,6 +1,7 @@
 package com.github.drafael.chat4j.sidebar;
 
 import com.formdev.flatlaf.ui.FlatLineBorder;
+import com.github.drafael.chat4j.chat.ui.AgentIcons;
 import com.github.drafael.chat4j.persistence.conversation.ConversationPersistenceCoordinator;
 import com.github.drafael.chat4j.persistence.conversation.ConversationPersistenceIndeterminateException;
 import com.github.drafael.chat4j.persistence.conversation.ConversationPersistencePrerequisiteIndeterminateException;
@@ -126,6 +127,56 @@ class SidebarPanelTest {
         assertThat(((ConversationItem) model.get(1)).title()).isEqualTo("Today chat");
         assertThat(groupHeaderName(model.get(2))).isEqualTo("Yesterday");
         assertThat(((ConversationItem) model.get(3)).title()).isEqualTo("Yesterday chat");
+    }
+
+    @Test
+    @DisplayName("Agent conversations show the workspace name and the agent icon without changing the saved title")
+    void renderer_agentConversation_showsWorkspaceAndAgentIcon() throws Exception {
+        var id = UUID.randomUUID();
+        var now = LocalDateTime.now();
+        var record = new ConversationRepository.ConversationRecord(
+                id,
+                "Explain this repo",
+                "OpenCode",
+                "Agent default",
+                false,
+                "off",
+                true,
+                "/projects/naftogaz/",
+                false,
+                now,
+                now,
+                "opencode",
+                "session"
+        );
+        var repo = new DelayedConversationRepo(0, grouped("Today", record));
+        var panelRef = new AtomicReference<SidebarPanel>();
+        SwingUtilities.invokeAndWait(() -> panelRef.set(newSidebarPanel(repo)));
+        var subject = panelRef.get();
+        try {
+            awaitCondition(5, TimeUnit.SECONDS, () -> conversationTitles(subject).contains("Explain this repo"));
+            SwingUtilities.invokeAndWait(() -> {
+                var model = readListModel(subject);
+                int index = findConversationIndex(model, id);
+                var list = readConversationList(subject);
+                list.setSelectedIndex(index);
+                @SuppressWarnings({"rawtypes", "unchecked"})
+                var label = (JLabel) ((JList) list).getCellRenderer().getListCellRendererComponent(
+                        (JList) list,
+                        model.get(index),
+                        index,
+                        true,
+                        false
+                );
+                assertThat(label.getText()).isEqualTo("naftogaz · Explain this repo");
+                assertThat(label.getIcon()).isNotNull().isSameAs(AgentIcons.forAgent("opencode"));
+                assertThat(label.getAccessibleContext().getAccessibleName()).contains("OpenCode");
+                assertThat(subject.selectedConversationTitle()).contains("Explain this repo");
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(subject::removeNotify);
+            SwingUtilities.invokeAndWait(() -> {});
+        }
     }
 
     @Test

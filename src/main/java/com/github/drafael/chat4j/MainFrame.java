@@ -10,6 +10,7 @@ import com.github.drafael.chat4j.chat.export.pdf.PdfExportProgressDialog;
 import com.github.drafael.chat4j.chat.export.pdf.PdfExportSettings;
 import com.github.drafael.chat4j.chat.NewChatCoordinator;
 import com.github.drafael.chat4j.chat.agent.McpSwingApprovalHandler;
+import com.github.drafael.chat4j.chat.agent.external.AgentDiscovery;
 import com.github.drafael.chat4j.chat.message.ChatMessageViewFactory;
 import com.github.drafael.chat4j.chat.render.RenderMode;
 import com.github.drafael.chat4j.chat.search.ChatSearchPopup;
@@ -643,6 +644,7 @@ public class MainFrame extends JFrame {
         this.textToSpeechService = createdTextToSpeechService;
         this.speechToTextService = createdSpeechToTextService;
         try {
+            AgentDiscovery.configure(settingsRepo, subprocessEnvironment);
             chatPanel = createConfiguredChatPanel();
             refreshPromptQuickActionsAsync();
             providerRegistry.setAuthStatusRefreshListener(this::onProviderAuthStatusRefreshed);
@@ -658,13 +660,14 @@ public class MainFrame extends JFrame {
             }));
             voskModelManagementService.refreshAsync();
             whisperModelManagementService.refreshAsync();
+            JComponent selector = chatPanel.installAgentSelector(conversationRepo, this::startNewChat, AgentDiscovery::discover);
             applyProviderSettings();
             applyGeneralSettings();
             UIManager.addPropertyChangeListener(lookAndFeelListener);
 
             MainFrameTitleBarFactory.TitleBar titleBar = titleBarFactory.create(
                     MainFrame.class,
-                    chatPanel.getModelSelectorButton(),
+                    selector,
                     chatPanel.getRenderTogglePanel(),
                     this::toggleSidebar,
                     this::openChatSearch,
@@ -1894,7 +1897,10 @@ public class MainFrame extends JFrame {
                     conversationId,
                     records,
                     conversation,
-                    loadedRecords -> chatPanel.loadConversationHistoryEntries(conversationId, loadedRecords),
+                    loadedRecords -> {
+                        chatPanel.restoreAgentSelection(conversation);
+                        chatPanel.loadConversationHistoryEntries(conversationId, loadedRecords);
+                    },
                     chatPanel::setSelectedModel,
                     loadedConversationId -> {
                         conversationState.setCurrentConversationId(loadedConversationId);
@@ -1928,7 +1934,9 @@ public class MainFrame extends JFrame {
 
         if (applied) {
             ReasoningLevel savedReasoningLevel = ReasoningLevel.fromSettingValue(conversation.reasoningLevel(), null);
-            chatPanel.getInputBar().setReasoningLevel(savedReasoningLevel);
+            if (!chatPanel.isAgentic()) {
+                chatPanel.getInputBar().setReasoningLevel(savedReasoningLevel);
+            }
             pendingLoadConversationId = null;
             chatPanel.setConversationLoading(false);
             chatPanel.commitConversationRuntimeLoad(conversationId, requestId);
@@ -1938,7 +1946,7 @@ public class MainFrame extends JFrame {
                 clearedConversationIds.remove(conversationId);
             }
             applyCurrentRenderMode();
-            if (!chatPanel.getInputBar().isReasoningPending()) {
+            if (!chatPanel.isAgentic() && !chatPanel.getInputBar().isReasoningPending()) {
                 ReasoningLevel selectedReasoningLevel = chatPanel.getInputBar().getReasoningLevel();
                 if (selectedReasoningLevel != savedReasoningLevel) {
                     persistCurrentConversationReasoningLevel(selectedReasoningLevel);
@@ -2020,7 +2028,8 @@ public class MainFrame extends JFrame {
                             event.agentModeEnabled(),
                             event.agentProjectRoot(),
                             event.webSearchEnabled(),
-                            entry
+                            entry,
+                            event.agentId()
                     )
             );
         } else {
@@ -2178,7 +2187,7 @@ public class MainFrame extends JFrame {
                         this::toggleSidebar,
                         () -> openChatSearch(null),
                         this::openCommandCenter,
-                        chatPanel::showModelPopupCentered
+                        chatPanel::toggleSelectorPopup
                 )
         );
     }
@@ -2248,6 +2257,7 @@ public class MainFrame extends JFrame {
                     this,
                     promptCatalogRepo,
                     this::commandCenterActions,
+                    () -> !chatPanel.isAgentic(),
                     this::invokePromptTemplate
             );
         }
@@ -2256,7 +2266,7 @@ public class MainFrame extends JFrame {
 
     private List<CommandCenterAction> commandCenterActions() {
         String shortcut = menuShortcutSymbol();
-        return List.of(
+        var actions = new ArrayList<>(List.of(
                 new CommandCenterAction("New chat", this::newChat, this::canUseCommandCenterAction, "%sN".formatted(shortcut)),
                 new CommandCenterAction("Search chats", () -> openChatSearch(null), this::canUseCommandCenterAction, "%s⇧F".formatted(shortcut)),
                 new CommandCenterAction(
@@ -2274,21 +2284,11 @@ public class MainFrame extends JFrame {
                         chatPanel::requestClearChat,
                         () -> canUseCommandCenterAction() && chatPanel.canClearChat()
                 ),
-                new CommandCenterAction("Toggle sidebar", this::toggleSidebar, this::canUseCommandCenterAction, "%sB".formatted(shortcut)),
-                new CommandCenterAction(
-                        "Toggle agent mode",
-                        () -> chatPanel.getInputBar().requestAgentModeEnabled(
-                                !chatPanel.getInputBar().isAgentModeEnabled()
-                        ),
-                        () -> canUseCommandCenterAction() && chatPanel.getInputBar().isAgentModeAvailable()
-                ),
-                new CommandCenterAction(
-                        "Switch selected model",
-                        chatPanel::showModelPopupCentered,
-                        this::canUseCommandCenterAction
-                ),
-                new CommandCenterAction("Open settings", this::openSettings, this::canUseCommandCenterAction, "%s,".formatted(shortcut))
-        );
+                new CommandCenterAction("Toggle sidebar", this::toggleSidebar, this::canUseCommandCenterAction, "%sB".formatted(shortcut))
+        ));
+        actions.addAll(chatPanel.modeCommands());
+        actions.add(new CommandCenterAction("Open settings", this::openSettings, this::canUseCommandCenterAction, "%s,".formatted(shortcut)));
+        return actions;
     }
 
     private String menuShortcutSymbol() {
@@ -2698,7 +2698,7 @@ public class MainFrame extends JFrame {
     }
 
     private void onReasoningLevelChanged(ReasoningLevel reasoningLevel) {
-        if (!chatPanel.isConversationRuntimeLoadStaged()) {
+        if (!chatPanel.isAgentic() && !chatPanel.isConversationRuntimeLoadStaged()) {
             persistCurrentConversationReasoningLevel(reasoningLevel);
         }
     }
@@ -2739,7 +2739,7 @@ public class MainFrame extends JFrame {
                         chatPanel::hideModelPopup,
                         this::syncTogglePreviewMenuSelection,
                         this::toggleSidebar,
-                        chatPanel::showModelPopupCentered,
+                        chatPanel::toggleSelectorPopup,
                         () -> openChatSearch(null),
                         selected -> renderModeToggleCoordinator.apply(
                                 selected,
@@ -2774,6 +2774,7 @@ public class MainFrame extends JFrame {
                 themeMenuState::setThemesMenuBuilt,
                 fontMenuState::setFontMenuBuilt
         );
+        chatPanel.installAgentMenu(topMenusState.modelMenuBar(), boundMenusState.modelsMenu(), topMenusState.viewMenu());
         installPdfExportMenuItem();
     }
 
@@ -2840,6 +2841,9 @@ public class MainFrame extends JFrame {
     }
 
     private void requestModelSelection(String modelKey) {
+        if (chatPanel.isAgentic()) {
+            return;
+        }
         String selectableModel = chatPanel.resolveUserSelectableModel(modelKey);
         if (selectableModel == null) {
             onSelectedModelChanged();

@@ -1,7 +1,10 @@
 package com.github.drafael.chat4j.persistence.conversation;
 
+import com.github.drafael.chat4j.chat.agent.external.AgentActivity;
+import com.github.drafael.chat4j.chat.agent.external.AgentTimeline;
 import com.github.drafael.chat4j.provider.api.Message;
 import com.github.drafael.chat4j.provider.api.Role;
+import com.github.drafael.chat4j.provider.api.content.AgentToolActivityMeta;
 import com.github.drafael.chat4j.provider.api.content.AttachmentRef;
 import com.github.drafael.chat4j.provider.api.content.CitationKind;
 import com.github.drafael.chat4j.provider.api.content.CitationRef;
@@ -16,6 +19,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ConversationMessageJsonCodecTest {
@@ -89,6 +93,43 @@ class ConversationMessageJsonCodecTest {
         Message restored = subject.deserializeMessage(Role.ASSISTANT.name(), "Answer", "", metaJson, Instant.now());
 
         assertThat(restored.meta().assistantWebSearch()).isEqualTo(activity);
+    }
+
+    @Test
+    @DisplayName("Ordered activity round-trips offsets, nesting and duration without saving live commands or output")
+    void deserializeMessage_whenTimelineSerialized_restoresOnlyRedactedActivity() {
+        var timeline = new AgentTimeline();
+        timeline.update(new AgentActivity("p", "", "codemode", "Code Mode", "COMPLETED", "JavaScript\nprivateSource()", 84), 4);
+        timeline.update(new AgentActivity("c", "p", "shell", "Tests", "FAILED", "secret command\nprivate output", 61), 4);
+        var meta = new MessageMeta(emptyList(), emptyList(), false, "", "", "", timeline.snapshot());
+
+        String json = subject.serializeMeta(meta);
+        Message restored = subject.deserializeMessage("ASSISTANT", "PlanDone", "", json, Instant.now());
+
+        assertThat(json).doesNotContain("private", "secret", "JavaScript", "detail", "argumentsSummary", "message");
+        assertThat(restored.meta().agentToolActivities()).containsExactlyElementsOf(timeline.snapshot());
+        var rows = AgentTimeline.restore(restored.content(), restored.meta().agentToolActivities());
+        assertThat(rows).extracting(AgentTimeline.Row::text).containsExactly("Plan", "", "Done");
+        assertThat(rows.get(1).detail()).contains("Failed", "Tests", "61ms", "Detailed output was not saved");
+    }
+
+    @Test
+    @DisplayName("Old activity JSON preserves original summaries without assigning positions in assistant prose")
+    void deserializeMessage_whenActivityHasNoOffset_preservesLegacyFields() {
+        String json = """
+                {"agentToolActivities":[{"invocationId":"call","toolName":"read","status":"SUCCEEDED",
+                  "argumentsSummary":"path=note.txt","message":"done"}]}
+                """;
+
+        Message restored = subject.deserializeMessage("ASSISTANT", "Answer", "", json, Instant.now());
+
+        assertThat(restored.meta().agentToolActivities()).containsExactly(
+                new AgentToolActivityMeta("call", "read", "SUCCEEDED", "path=note.txt", "done")
+        );
+        var activity = restored.meta().agentToolActivities().getFirst();
+        assertThat(activity.textOffset()).isEqualTo(-1);
+        assertThat(activity.durationMs()).isEqualTo(-1);
+        assertThat(subject.serializeMeta(restored.meta())).contains("path=note.txt", "done").doesNotContain("textOffset");
     }
 
     @Test

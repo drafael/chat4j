@@ -1,111 +1,49 @@
-# Agent Mode
+# Using installed agents
 
-Agent Mode can also advertise user-configured [Model Context Protocol tools](mcp.md) alongside its local workspace tools. MCP still requires a valid selected workspace and is initialized before the first provider turn.
+Use **Chat** for a provider-backed conversation. Use **Agentic** to give a task to a locally installed coding agent. Chat4J supplies the editor, transcript and permission controls. The agent chooses its default model and manages sign-in, project instructions, tools, skills and MCP servers.
 
-## Overview
+**Choose a workspace you trust.** The folder is the process's working directory, not a sandbox. The agent can run commands, contact external services and change files according to its own configuration. Pi can run tools without asking. Other agents may also have preauthorized tools. Check the agent's permissions before sending a task.
 
-Agent Mode lets Chat4J run multi-step workspace tasks with local tools (`read`, `write`, `edit`, `ls`, `find`, `grep`, `bash`) inside a selected folder.
+## Start a task
 
-The selected folder is treated as a **workspace root** and can contain any content type (code, docs, notes, configs, datasets, mixed assets). Agent Mode does not assume software-project-only structure.
+1. Install and sign in to the agent separately. Confirm it works in a terminal under the same OS account. Chat4J does not install agents or share its provider credentials with them.
+2. Open **Settings → Agents**. Select the agent and check the executable path. Use **Choose executable…** if the launcher isn't on the app's PATH. Use a trusted launcher outside the workspace. Windows requires a directly executable `.exe`, not a `.cmd` or `.bat` shim.
+3. Select **Refresh**. **Found (unverified)** means Chat4J located a launcher, not that the agent is compatible or signed in. Scanning does not run it.
+4. Start a new chat. Select **Agentic** in the title bar, choose the agent and select **Choose workspace**. The switch appears only when Chat4J finds a supported launcher. No Chat4J provider is required.
+5. Enter a text task and send it. Chat4J initializes the agent before accepting the draft. It saves the message and binds the agent session before sending the task. Remove attachments and Chat skills before switching modes.
 
-## UI behavior
+Press **⌘P** on macOS or **Ctrl+P** on Windows and Linux to open the command center. In Agentic, use **Choose workspace** or **Switch agent** if another agent is available. Switch to Chat to use prompt templates or select a model.
 
-- Agent Mode toggle is shown only when the selected model is tool-capable (`ProviderCapabilityResolver.supportsToolInvocation(...)`).
-- Enabling Agent Mode requires selecting a valid folder.
-- Composer shows selected folder as a button (click to change folder) only while Agent Mode is enabled.
-- Agent Mode button is icon-only in composer (`/icons/input/agent.svg`).
-- Composer status shows `Full access` when Agent Mode is active.
-- Tool invocations render as compact activity bubbles, for example `✓ read note.txt`.
-- Provider-service paths that cannot expose per-tool events render a compact context bubble, for example `✓ workspace-context project — using workspace snapshot`.
-- Redacted tool activity summaries are persisted with assistant messages and restored when a conversation is loaded.
+**⌘/** or **Ctrl+/** opens the agent picker in Agentic and the model picker in Chat. In Agentic, typing `/` in the editor leaves the text in your draft instead of opening Chat4J’s skills menu.
 
-## Settings
+These integrations are experimental. CLI versions, authentication and permission behavior vary.
 
-**Settings → Agent Mode** includes:
+| Agent | Launch route |
+| --- | --- |
+| OpenCode | `opencode acp` |
+| GitHub Copilot CLI | `copilot --acp --stdio` |
+| Gemini CLI | `gemini --acp` |
+| Pi | `pi --mode rpc` |
+| Codex | `codex app-server --listen stdio://` |
+| Claude Code | Separately installed `claude-agent-acp` adapter. The `claude` CLI alone does not enable this route. |
 
-- **Prompt addendum** (appended to the default Agent Mode system prompt)
+Chat4J passes a limited environment that includes PATH, user directories, locale and temporary directories. A CLI that depends on a shell-only API key may need a different sign-in method. Chat4J's [legacy MCP settings](mcp.md) and prompt addendum do not apply.
 
-Stored setting key:
+## Review activity and permissions
 
-- `chat4j.chat.agent.systemPromptAppend`
+Expand an activity to inspect details the agent reported, such as command output, a patch or Pi Code Mode operations. Chat4J displays script text without running it. A failed child operation can appear inside a completed task.
 
-Agent Mode toggle state and selected folder are stored per conversation in the local database.
+For a supported permission request, review the operation in the separate permission panel. Choose **Allow once** or **Deny**. Text in the transcript cannot grant access. Chat4J declines requests it cannot present safely. Switching conversations dismisses a pending request.
 
-### Importing an MCP server from the clipboard
+**Stop** requests cancellation. It does not undo changes. If a task stops or the agent disconnects, inspect the workspace before asking the agent to retry. Chat4J does not automatically resubmit the prompt.
 
-In **Settings → MCP**, open either Add menu and choose **Import JSON from Clipboard**. Import accepts exactly one server from a bare object or from the `mcpServers`, `servers`, or `mcp` wrappers used by common MCP clients. It supports command-line (stdio) and Streamable HTTP configurations only.
+## Reopen a conversation
 
-Imported servers are always added as disabled with automatic tool execution off, regardless of source `enabled`, approval, trust, sandbox, or tool-policy fields. Review the imported settings before enabling or saving the server. Chat4J rejects deprecated SSE/WebSocket transports and source fields that require unsupported execution or authentication behavior, such as working directories, environment files, or OAuth configuration.
+Select the conversation in the sidebar. Reading history does not launch the agent. The next task uses the same session if the agent supports resuming it. Chat4J sends only the new text, not the local transcript. It does not switch agents if resumption fails.
 
-HTTP header and stdio environment values enter the existing encrypted MCP credential flow. Recognized foreign placeholders remain **Missing** and must be entered explicitly before Settings can save. Placeholder-looking command arguments remain literal argument text; like executables, endpoints, and other arguments, they are stored as ordinary plaintext configuration rather than credentials. Import does not execute the command, contact the endpoint, or publish configuration; the coordinated Settings Save remains the only persistence path.
+- If the launcher is missing, check **Settings → Agents** and refresh. If a folder is offline, restore it and refresh.
+- If the agent can't resume the session, start a new conversation. Changing the agent, workspace or mode after a saved message also starts a separate conversation. Resolve any unsent draft first.
+- To return to Chat even when no agents are available, select **New chat**.
+- Conversations from the built-in Java Agent Mode remain readable with their original history. They are not assigned to an installed agent. Agentic conversations do not support editing or regenerating earlier turns.
 
-The importer accepts bounded strict JSON and JSONC with Java-style comments and trailing commas. It does not claim full compatibility with every client-specific configuration schema. See [MCP tools](mcp.md) for supported transports, credential behavior, approval policy, and runtime lifecycle.
-
-## Tool activity UI and persistence
-
-Agent Mode emits redacted activity events for tool starts, successes, failures, and skipped loop-guard batches.
-
-- `AgentToolActivity` carries status, tool name, invocation id, safe argument summary, and optional message.
-- `AgentRunCallbacks.onToolActivity` lets adapters and the orchestrator stream live activity to the chat UI.
-- `ChatPanel` renders one compact, non-collapsible `ActivityBubble` per invocation, keyed by invocation id.
-- Tool bubbles render before the final assistant answer when tools run before the answer.
-- `MessageMeta.agentToolActivities` stores the latest redacted status per invocation so history restore recreates the bubbles.
-- Tool output and sensitive raw arguments are not displayed by default; `bash` commands are redacted before display.
-
-## Runtime architecture
-
-Core orchestrator: `chat.agent.AgentOrchestrator`
-
-- Validates selected folder exists.
-- Executes provider turns through adapter factory.
-- Runs tool loop with max `8` rounds.
-- Executes local tools through `LocalToolRuntime` with root confinement.
-
-Filesystem behavior is based on `java.nio.file` checks, normalization, and real-path validation to prevent symlink escapes. Local process execution uses `zt-exec` and runs with the selected root as the process working directory.
-
-## Provider adapter strategy
-
-Adapter factory: `AgentProviderAdapterFactory`
-
-- **Anthropic**: native tool adapter (`AnthropicToolAgentAdapter`).
-- **OpenAI GPT-6.2 Astra/Sol, GPT-6 Astra, GPT-6.1 Sol/Terra, and GPT-6 Sol/Luna**: `OpenAiResponsesToolAgentAdapter` against `/responses` at the configured OpenAI base URL.
-  - Supports local and MCP function tools with the existing workspace confinement and MCP approval flow.
-  - Replays opaque reasoning, assistant phase, function calls, and results within the current agent run using `store: false`; continuation state is not persisted between user turns.
-  - Uses non-streaming tool turns and the existing cancellable HTTP transport. Incomplete/failed responses cannot dispatch tools or report success. No automatic endpoint fallback or retry is performed.
-  - This does not add provider-hosted MCP or native image/file attachment transmission.
-- **Other OpenAI models and OpenAI-compatible providers**: `OpenAiToolAgentAdapter`.
-  - Preserves provider reasoning fields such as DeepSeek `reasoning_content` across tool-result turns when required by the API.
-  - Together's direct Agent path sends attachment metadata labels, not image or file contents. Chat4J adds an attachment notice to new user turns and a transient notice during regeneration when current post-truncation history contains attachments. This limitation does not apply universally to Codex or provider-service fallback paths.
-- **OpenAI Codex**: direct provider-service/Codex CLI path (`ProviderServiceAgentAdapter`).
-- **GitHub Copilot Claude models**: Copilot bearer-auth variant of `AnthropicToolAgentAdapter` against `/v1/messages`, wrapped by `OpenAiCompatibleFallbackAgentAdapter`.
-- **Google AI / other GitHub Copilot models**: wrapped by `OpenAiCompatibleFallbackAgentAdapter` around `OpenAiToolAgentAdapter`.
-  - Falls back when tool endpoint/protocol fails (for example HTTP 400 invalid argument/unsupported tool behavior).
-  - Falls back when first turn returns planning-only text without actual tool activity.
-
-## Fallback behavior and folder visibility
-
-When provider-native tool calling is unavailable, fallback mode still gets folder context:
-
-- `ProviderServiceAgentAdapter` sets execution directory context to selected root.
-- Fallback path prepends a workspace snapshot message with:
-  - selected root path,
-  - top-level entries,
-  - sampled readable file excerpts (truncated).
-
-This keeps non-native-tool providers useful for arbitrary folders, not only code repos.
-
-## Prompt model
-
-Shared builder: `AgentSystemPromptBuilder`
-
-- Produces default Agent Mode system prompt for tool adapters.
-- Appends user-configured **Prompt addendum**.
-- Includes current date and selected working directory.
-
-## Safety and scope
-
-- Tool filesystem operations (`read`, `write`, `edit`, `ls`, `find`, `grep`) are confined to selected root.
-- `bash` executes with selected root as working directory, but is not sandboxed and can access files outside selected root with the Chat4J app user's OS permissions.
-- All `bash` tool invocations are logged at INFO level.
-- Filesystem root escape attempts are logged at WARN level; `bash` outside-root detection is best-effort because shell behavior cannot be parsed reliably without sandboxing.
-- v1 behavior has no supervised approval flow UI.
+Chat4J saves your messages, assistant prose, workspace, agent and session identifiers, and activity summaries. Detailed tool previews are not saved in activity history. The assistant may still quote sensitive data in its replies. The agent manages its own history independently. Deleting a conversation in Chat4J does not delete that history.

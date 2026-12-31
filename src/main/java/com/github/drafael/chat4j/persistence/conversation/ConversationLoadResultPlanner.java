@@ -28,7 +28,7 @@ public class ConversationLoadResultPlanner {
             return LoadedConversationPlan.ignorePlan();
         }
 
-        String selectedModelKey = conversation == null
+        String selectedModelKey = conversation == null || conversation.agentId() != null
                 ? null
                 : ModelSelectionCodec.format(conversation.provider(), conversation.model());
 

@@ -1,6 +1,7 @@
 package com.github.drafael.chat4j.chat;
 
 import com.github.drafael.chat4j.chat.agent.AgentToolActivity;
+import com.github.drafael.chat4j.chat.agent.external.AgentTimeline;
 import com.github.drafael.chat4j.chat.render.ThinkTagStreamParser;
 import com.github.drafael.chat4j.provider.api.ProviderService;
 import com.github.drafael.chat4j.provider.api.content.CitationRef;
@@ -16,6 +17,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import static java.util.Collections.synchronizedList;
 
 final class StreamingSession {
+    AgentTimeline timeline;
+    final AtomicBoolean timelineRefreshQueued = new AtomicBoolean();
     final long sessionId;
     final UUID conversationId;
     volatile ProviderService provider;

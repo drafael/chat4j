@@ -138,7 +138,7 @@ public class PersistenceBackendMigrationService {
                 """
                 SELECT id, title, provider, model, is_favorite, created_at, updated_at,
                        agent_mode_enabled, agent_project_root, reasoning_level,
-                       web_search_enabled, web_search_option
+                       web_search_enabled, web_search_option, agent_id, agent_session_id
                 FROM conversations
                 ORDER BY created_at, id
                 """
@@ -149,8 +149,8 @@ public class PersistenceBackendMigrationService {
                 INSERT INTO conversations (
                     id, title, provider, model, is_favorite, created_at, updated_at,
                     agent_mode_enabled, agent_project_root, reasoning_level,
-                    web_search_enabled, web_search_option
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    web_search_enabled, web_search_option, agent_id, agent_session_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """
              )
         ) {
@@ -168,6 +168,8 @@ public class PersistenceBackendMigrationService {
                 insert.setString(10, rows.getString("reasoning_level"));
                 bindNullableBoolean(insert, 11, rows, "web_search_enabled");
                 insert.setString(12, rows.getString("web_search_option"));
+                insert.setString(13, rows.getString("agent_id"));
+                insert.setString(14, rows.getString("agent_session_id"));
                 batch.add();
             }
             batch.flush();
@@ -380,7 +382,7 @@ public class PersistenceBackendMigrationService {
                      """
                      SELECT id, title, provider, model, is_favorite, created_at, updated_at,
                             agent_mode_enabled, agent_project_root, reasoning_level,
-                            web_search_enabled, web_search_option
+                            web_search_enabled, web_search_option, agent_id, agent_session_id
                      FROM conversations
                      ORDER BY id
                      """
@@ -401,7 +403,9 @@ public class PersistenceBackendMigrationService {
                         rows.getString("agent_project_root"),
                         rows.getString("reasoning_level"),
                         readNullableBoolean(rows, "web_search_enabled"),
-                        rows.getString("web_search_option")
+                        rows.getString("web_search_option"),
+                        rows.getString("agent_id"),
+                        rows.getString("agent_session_id")
                 ));
             }
             return List.copyOf(values);
@@ -500,8 +504,14 @@ public class PersistenceBackendMigrationService {
             String agentProjectRoot,
             String reasoningLevel,
             Boolean webSearchEnabled,
-            String webSearchOption
+            String webSearchOption,
+            String agentId,
+            String agentSessionId
     ) {
+        @Override
+        public String toString() {
+            return "ConversationMetadata[id=%s, agentId=%s, agentSessionId=****]".formatted(id, agentId);
+        }
     }
 
     private record AttachmentMetadata(

@@ -22,6 +22,7 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -32,6 +33,7 @@ public class PromptCommandCenter extends JDialog {
 
     private final PromptCatalogRepo promptCatalogRepo;
     private final Supplier<List<CommandCenterAction>> commandActionsSupplier;
+    private final BooleanSupplier promptsEnabled;
     private final Consumer<PromptTemplate> promptSelected;
     private final JTextField searchField = new JTextField() {
         @Override
@@ -57,11 +59,13 @@ public class PromptCommandCenter extends JDialog {
             @NonNull Window owner,
             @NonNull PromptCatalogRepo promptCatalogRepo,
             @NonNull Supplier<List<CommandCenterAction>> commandActionsSupplier,
+            @NonNull BooleanSupplier promptsEnabled,
             @NonNull Consumer<PromptTemplate> promptSelected
     ) {
         super(owner);
         this.promptCatalogRepo = promptCatalogRepo;
         this.commandActionsSupplier = commandActionsSupplier;
+        this.promptsEnabled = promptsEnabled;
         this.promptSelected = promptSelected;
 
         setUndecorated(true);
@@ -93,7 +97,8 @@ public class PromptCommandCenter extends JDialog {
         SwingUtilities.updateComponentTreeUI(this);
         getRootPane().setBorder(BorderFactory.createLineBorder(resolveBorderColor(), 1));
         searchField.setText("");
-        setLoadStatus("Loading prompts…", false);
+        boolean loadPrompts = promptsEnabled.getAsBoolean();
+        setLoadStatus(loadPrompts ? "Loading prompts…" : " ", false);
         filterPrompts();
         positionNear(relativeTo);
         installOutsideClickListener();
@@ -107,7 +112,9 @@ public class PromptCommandCenter extends JDialog {
             searchField.requestFocusInWindow();
             searchField.selectAll();
         });
-        loadPromptsAsync(request);
+        if (loadPrompts) {
+            loadPromptsAsync(request);
+        }
     }
 
     public void hidePopup() {
@@ -265,7 +272,7 @@ public class PromptCommandCenter extends JDialog {
     }
 
     private void finishPromptLoad(long request, PromptCatalogRepo.PromptCatalogLoadResult result) {
-        if (disposed || request != loadRequest || !isVisible()) {
+        if (disposed || request != loadRequest || !isVisible() || !promptsEnabled.getAsBoolean()) {
             return;
         }
         if (result.failed()) {
@@ -294,12 +301,14 @@ public class PromptCommandCenter extends JDialog {
     private void filterPrompts() {
         String query = StringUtils.trimToEmpty(searchField.getText()).toLowerCase(Locale.ROOT);
         model.clear();
-        prompts.stream()
-                .filter(prompt -> query.isBlank()
-                        || prompt.title().toLowerCase(Locale.ROOT).contains(query)
-                        || prompt.id().toLowerCase(Locale.ROOT).contains(query))
-                .map(CommandCenterItem::prompt)
-                .forEach(model::addElement);
+        if (promptsEnabled.getAsBoolean()) {
+            prompts.stream()
+                    .filter(prompt -> query.isBlank()
+                            || prompt.title().toLowerCase(Locale.ROOT).contains(query)
+                            || prompt.id().toLowerCase(Locale.ROOT).contains(query))
+                    .map(CommandCenterItem::prompt)
+                    .forEach(model::addElement);
+        }
         commandActionsSupplier.get().stream()
                 .filter(CommandCenterAction::isVisible)
                 .filter(command -> query.isBlank() || command.title().toLowerCase(Locale.ROOT).contains(query))
@@ -316,7 +325,9 @@ public class PromptCommandCenter extends JDialog {
             return;
         }
         hidePopup();
-        selected.invoke(promptSelected);
+        if (selected.prompt() == null || promptsEnabled.getAsBoolean()) {
+            selected.invoke(promptSelected);
+        }
     }
 
     private AWTEventListener createOutsideClickListener() {

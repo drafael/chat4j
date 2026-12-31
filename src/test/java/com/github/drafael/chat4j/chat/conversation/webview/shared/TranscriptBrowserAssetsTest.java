@@ -353,6 +353,39 @@ class TranscriptBrowserAssetsTest {
     }
 
     @Test
+    @DisplayName("The transcript context menu offers Regenerate only when the message has that action")
+    void transcriptActionsScript_openingContextMenu_matchesMessageActions() {
+        try (Context context = Context.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build()) {
+            context.eval("js", """
+                    var listeners = {};
+                    var window = { addEventListener: function() {} };
+                    var menu = { style: {}, setAttribute: function() {}, querySelectorAll: function() { return []; } };
+                    var document = {
+                        getElementById: function() { return menu; },
+                        addEventListener: function(type, callback) { listeners[type] = callback; }
+                    };
+                    function openMenu(canRegenerate) {
+                        var row = {
+                            closest: function(selector) { return selector === ".row" ? row : null; },
+                            getAttribute: function() { return "1"; },
+                            classList: { contains: function(name) { return name === "assistant"; } },
+                            querySelector: function(selector) {
+                                return canRegenerate && selector.includes("regenerate") ? {} : null;
+                            }
+                        };
+                        listeners.contextmenu({target: row, preventDefault: function() {}, stopPropagation: function() {}});
+                        return menu.innerHTML;
+                    }
+                    """);
+            context.eval("js", TranscriptBrowserAssets.transcriptActionsScript());
+            assertThat(context.eval("js", "openMenu(true)").asString()).contains("Regenerate This Response");
+            assertThat(context.eval("js", "openMenu(false)").asString())
+                    .contains("Copy Message", "Export to PDF")
+                    .doesNotContain("regenerate", "Regenerate");
+        }
+    }
+
+    @Test
     @DisplayName("WebView mouse presses dispatch a payload-free pointer action through the transcript bridge")
     void transcriptActionsScript_whenWebViewReceivesMouseDown_dispatchesPointerAction() {
         try (Context context = Context.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build()) {
@@ -583,6 +616,57 @@ class TranscriptBrowserAssetsTest {
     }
 
     @Test
+    @DisplayName("Agent patches follow new status defaults unless the reader changed that invocation's disclosure")
+    void transcriptHtmlUpdate_whenActivitiesReorder_preservesOnlyManualChoicesById() {
+        try (var context = Context.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build()) {
+            context.eval("js", """
+                    var window = { addEventListener: function() {} };
+                    function row(id, defaultOpen, open = defaultOpen) {
+                      var box = {
+                        open: open,
+                        hasAttribute: name => name === 'data-default-open' && defaultOpen,
+                        querySelector: selector => ({focus: options => focused = [id, selector, options.preventScroll]})
+                      };
+                      return {
+                        getAttribute: name => name === 'data-agent-activity-id' ? id : null,
+                        querySelector: selector => selector === 'details' ? box : null,
+                        contains: element => element.id === id
+                      };
+                    }
+                    function transcript(...rows) {
+                      return {
+                        rows: rows,
+                        querySelectorAll: selector => selector === '.row.activity[data-agent-activity-id]' ? rows : [],
+                        appendChild: content => current = content
+                      };
+                    }
+                    var focused;
+                    var current = transcript(row('a', false, true), row('b', false), row('c', true, false));
+                    var next = transcript(row('c', true), row('a', true), row('b', true), row('d', false));
+                    var document = {
+                      addEventListener: function() {},
+                      activeElement: {id: 'a', tagName: 'SUMMARY'},
+                      querySelector: () => current,
+                      createElement: () => ({content: next}),
+                      getElementById: () => null
+                    };
+                    function states() { return current.rows.map(r => r.querySelector('details').open).join(','); }
+                    """);
+            context.eval("js", TranscriptBrowserAssets.transcriptActionsScript());
+            context.eval("js", "window.chat4jInstallTranscriptActions = null;");
+            String patch = TranscriptUpdateScripts.transcriptHtmlUpdate("", false, false);
+
+            context.eval("js", patch);
+            assertThat(context.eval("js", "states()").asString()).isEqualTo("false,true,true,false");
+            assertThat(context.eval("js", "focused.join(',')").asString()).isEqualTo("a,summary,true");
+
+            context.eval("js", "next = transcript(row('b', false), row('a', false));");
+            context.eval("js", patch);
+            assertThat(context.eval("js", "states()").asString()).isEqualTo("false,true");
+        }
+    }
+
+    @Test
     @DisplayName("Transcript update scripts centralize incremental WebView updates")
     void transcriptUpdateScripts_whenBuilt_escapeHtmlAndToggleJumpState() {
         String script = TranscriptUpdateScripts.transcriptHtmlUpdate("<p>hello</p>", true, false);
@@ -738,6 +822,17 @@ class TranscriptBrowserAssetsTest {
         assertThat(resolved)
                 .contains("@keyframes spin")
                 .contains("literal {{i}} in model output");
+    }
+
+    @Test
+    @DisplayName("Template markers inside activity output and attributes stay literal")
+    void resolveTemplate_whenValuesMentionOtherTokens_doesNotExpandInjectedContent() {
+        String result = TranscriptResources.resolveTemplate(
+                "{{asset-tags}}<main>{{entries-html}}</main>",
+                Map.of("asset-tags", "{{entries-html}}", "entries-html", "$1 {{asset-tags}}")
+        );
+
+        assertThat(result).isEqualTo("{{entries-html}}<main>$1 {{asset-tags}}</main>");
     }
 
     @Test

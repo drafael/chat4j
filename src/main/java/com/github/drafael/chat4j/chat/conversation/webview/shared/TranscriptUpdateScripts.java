@@ -74,6 +74,8 @@ public final class TranscriptUpdateScripts {
                     var currentTyping = directTypingRow(transcript);
                     var template = document.createElement('template');
                     template.innerHTML = %s;
+                    var focusTarget = window.chat4jRestoreAgentActivities
+                        && window.chat4jRestoreAgentActivities(transcript, template.content);
                     var nextTyping = directTypingRow(template.content);
                     var sameTypingSession = currentTyping && nextTyping
                         && currentTyping.getAttribute('data-stream-session-id')
@@ -90,6 +92,9 @@ public final class TranscriptUpdateScripts {
                     } else {
                       transcript.innerHTML = '';
                       transcript.appendChild(template.content);
+                    }
+                    if (focusTarget) {
+                      focusTarget.focus({preventScroll: true});
                     }
                   }
                   if (window.chat4jInstallTranscriptActions) {

@@ -78,6 +78,7 @@ public class InputBar extends JPanel {
     private static final int STOP_BUTTON_SIZE = 28;
     private static final int INPUT_ICON_BUTTON_SIZE = 26;
     private static final int INPUT_ICON_BUTTON_ARC = 9;
+    private static final String CHAT_PLACEHOLDER = "Ask a question…  / for skills";
     private static final String INPUT_ICON_BUTTON_ACTIVE = "chat4j.inputIconButton.active";
     private static final int PROJECT_ROOT_BUTTON_HEIGHT = 24;
     private static final int PROJECT_ROOT_BUTTON_MIN_WIDTH = 72;
@@ -100,7 +101,10 @@ public class InputBar extends JPanel {
     private final JButton sendButton;
     private final InputRecordingPanel recordingPanel;
     private final JPanel actionsRow;
-    private final JPanel actionsPanel;
+    private final CardLayout modeLayout = new CardLayout();
+    private final JPanel modeControls = new JPanel(modeLayout);
+    private final JButton workspaceButton = new JButton();
+    private final FileDropTransferHandler attachmentTransferHandler = new FileDropTransferHandler(this::addAttachments);
     private final JPanel composerBottomPanel;
     private final JPopupMenu reasoningLevelMenu = PopupMenuSupport.configureNativeSafePopup(new JPopupMenu());
     private final Map<ReasoningLevel, JRadioButtonMenuItem> reasoningLevelItems = new LinkedHashMap<>();
@@ -167,6 +171,10 @@ public class InputBar extends JPanel {
     private boolean normalComposeMode = true;
     private boolean conversationBusy;
     private boolean providerReady;
+    private boolean legacyAgentControlsHidden;
+    private boolean agentic;
+    private boolean externalReady;
+    private Runnable chooseWorkspace;
 
     public InputBar() {
         setLayout(new BorderLayout());
@@ -177,10 +185,10 @@ public class InputBar extends JPanel {
         textArea.setOpaque(false);
         textArea.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
         Fonts.apply(textArea, Font.PLAIN, Fonts.SIZE_BODY_LARGE);
-        textArea.putClientProperty("JTextField.placeholderText", "Ask, edit, or run an agent task…  / for skills");
+        textArea.putClientProperty("JTextField.placeholderText", CHAT_PLACEHOLDER);
         textArea.putClientProperty(FlatClientProperties.STYLE, "border:0,0,0,0;background:null");
         textArea.putClientProperty("JComponent.outline", null);
-        textArea.setTransferHandler(new FileDropTransferHandler(this::addAttachments));
+        textArea.setTransferHandler(attachmentTransferHandler);
         textArea.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
@@ -309,14 +317,20 @@ public class InputBar extends JPanel {
         cancelGenerationButton.setVisible(false);
         cancelGenerationButton.addActionListener(e -> fireCancelGeneration());
 
-        actionsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        var actionsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         actionsPanel.setOpaque(false);
         actionsPanel.add(attachButton);
         actionsPanel.add(commandCenterButton);
-        actionsPanel.add(thinkingButton);
-        actionsPanel.add(webSearchButton);
-        actionsPanel.add(agentModeButton);
         actionsPanel.add(clearChatButton);
+
+        var chatControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        chatControls.setOpaque(false);
+        chatControls.add(thinkingButton);
+        chatControls.add(webSearchButton);
+        chatControls.add(agentModeButton);
+        modeControls.setOpaque(false);
+        modeControls.add(chatControls, "chat");
+        modeControls.add(createWorkspaceControls(), "agentic");
 
         JPanel cancelPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
         cancelPanel.setOpaque(false);
@@ -327,6 +341,7 @@ public class InputBar extends JPanel {
         actionsRow = new JPanel(new BorderLayout(0, 0));
         actionsRow.setOpaque(false);
         actionsRow.add(actionsPanel, BorderLayout.WEST);
+        actionsRow.add(modeControls, BorderLayout.CENTER);
         actionsRow.add(cancelPanel, BorderLayout.EAST);
 
         projectRootIconLabel = new JLabel(new FlatFileViewDirectoryIcon());
@@ -379,7 +394,7 @@ public class InputBar extends JPanel {
         composerShell = new InputComposerShellPanel(SHELL_ARC);
         composerShell.setLayout(new BorderLayout(0, 4));
         composerShell.setBorder(BorderFactory.createEmptyBorder(6, 4, 3, 4));
-        composerShell.setTransferHandler(new FileDropTransferHandler(this::addAttachments));
+        composerShell.setTransferHandler(attachmentTransferHandler);
         composerShell.add(chipsPanel, BorderLayout.NORTH);
         composerShell.add(scrollPane, BorderLayout.CENTER);
         composerShell.add(composerBottomPanel, BorderLayout.SOUTH);
@@ -435,6 +450,26 @@ public class InputBar extends JPanel {
     private void invalidateAttachmentWork() {
         attachmentWorkCounter.incrementAndGet();
         pendingAttachmentThumbnails.clear();
+    }
+
+    private JPanel createWorkspaceControls() {
+        workspaceButton.putClientProperty("JButton.buttonType", "toolBarButton");
+        workspaceButton.putClientProperty("html.disable", true);
+        workspaceButton.setHorizontalAlignment(SwingConstants.LEFT);
+        workspaceButton.setMinimumSize(new Dimension(PROJECT_ROOT_BUTTON_MIN_WIDTH, PROJECT_ROOT_BUTTON_HEIGHT));
+        workspaceButton.setIcon(new FlatFileViewDirectoryIcon());
+        workspaceButton.addActionListener(e -> chooseWorkspace.run());
+        workspaceButton.setEnabled(false);
+
+        var access = new JLabel("Agent-managed");
+        Fonts.apply(access, Font.PLAIN, Fonts.SIZE_SMALL);
+        var controls = new JPanel();
+        controls.setOpaque(false);
+        controls.setLayout(new BoxLayout(controls, BoxLayout.X_AXIS));
+        controls.add(workspaceButton);
+        controls.add(Box.createHorizontalStrut(6));
+        controls.add(access);
+        return controls;
     }
 
     private void configureInputIconButton(AbstractButton button) {
@@ -555,16 +590,7 @@ public class InputBar extends JPanel {
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         textArea.setEnabled(enabled);
-        attachButton.setEnabled(enabled);
-        commandCenterButton.setEnabled(enabled);
-        thinkingButton.setEnabled(enabled);
-        webSearchButton.setEnabled(enabled && webSearchAvailable && !webSearchLockedEnabled);
-        agentModeButton.setEnabled(enabled && agentModeAvailable);
-        clearChatButton.setEnabled(enabled);
         applyClearChatVisibility();
-        if (projectRootButton != null) {
-            projectRootButton.setEnabled(enabled && agentModeAvailable && agentModeEnabled && isComposerMutable());
-        }
         recomputeComposerPresentation();
         updateInputButtonIcons();
     }
@@ -613,6 +639,38 @@ public class InputBar extends JPanel {
 
     public void setProviderReady(boolean providerReady) {
         this.providerReady = providerReady;
+        recomputeComposerPresentation();
+    }
+
+    public void hideLegacyAgentControls() {
+        legacyAgentControlsHidden = true;
+        updateAgentModePresentation();
+    }
+
+    public void setExternalMode(boolean agentic, boolean ready, Path workspace, Runnable chooseWorkspace) {
+        if (this.agentic != agentic) {
+            this.agentic = agentic;
+            textArea.putClientProperty("JTextField.placeholderText", agentic ? "Describe a task…" : CHAT_PLACEHOLDER);
+            if (agentic) {
+                hideSlashPopup();
+                slashSuggestions.clear();
+                invalidateAttachmentWork();
+            }
+            attachmentTransferHandler.setTextPasteOnly(agentic);
+            modeLayout.show(modeControls, agentic ? "agentic" : "chat");
+            attachButton.setVisible(!agentic);
+            updateThinkingTogglePresentation();
+            updateWebSearchPresentation();
+            updateAgentModePresentation();
+        }
+        externalReady = ready;
+        this.chooseWorkspace = chooseWorkspace;
+        String name = workspace == null
+                ? "Choose workspace"
+                : ObjectUtils.firstNonNull(workspace.getFileName(), workspace).toString();
+        workspaceButton.setText(name);
+        workspaceButton.setToolTipText(workspace == null ? "Choose workspace" : "Change workspace: " + workspace);
+        workspaceButton.getAccessibleContext().setAccessibleName(workspaceButton.getToolTipText());
         recomputeComposerPresentation();
     }
 
@@ -692,7 +750,8 @@ public class InputBar extends JPanel {
 
     public boolean isSendable() {
         return normalComposeMode && !conversationBusy && !isRecordingOrTranscribing()
-                && !isReasoningPending() && providerReady && !getComposerState().isEmpty();
+                && (agentic ? externalReady : !isReasoningPending() && providerReady)
+                && !getComposerState().isEmpty();
     }
 
     private void recomputeComposerPresentation() {
@@ -707,13 +766,13 @@ public class InputBar extends JPanel {
         micButton.setEnabled(isEnabled() && micButton.isVisible());
         sendButton.setVisible(isSendable());
         sendButton.setEnabled(isSendable());
-        attachButton.setEnabled(isEnabled() && isComposerMutable());
+        boolean chatMutable = !agentic && isEnabled() && isComposerMutable();
+        attachButton.setEnabled(chatMutable);
         commandCenterButton.setEnabled(isEnabled() && isComposerMutable());
-        thinkingButton.setEnabled(isEnabled() && isComposerMutable() && !isReasoningPending());
-        webSearchButton.setEnabled(
-                isEnabled() && isComposerMutable() && webSearchAvailable && !webSearchLockedEnabled
-        );
-        agentModeButton.setEnabled(isEnabled() && isComposerMutable() && agentModeAvailable);
+        thinkingButton.setEnabled(chatMutable && !isReasoningPending());
+        webSearchButton.setEnabled(chatMutable && webSearchAvailable && !webSearchLockedEnabled);
+        agentModeButton.setEnabled(chatMutable && isAgentModeAvailable());
+        workspaceButton.setEnabled(agentic && isEnabled() && !conversationBusy && !sttActive && chooseWorkspace != null);
         clearChatButton.setEnabled(isEnabled() && isComposerMutable());
         updateProjectRootPresentation();
         refreshChips();
@@ -790,6 +849,9 @@ public class InputBar extends JPanel {
     }
 
     public void requestWebSearchEnabled(boolean enabled) {
+        if (agentic) {
+            return;
+        }
         if (enabled && !webSearchAvailable) {
             showValidationMessage("Web Search is not available for the selected model.");
             updateWebSearchPresentation();
@@ -814,7 +876,7 @@ public class InputBar extends JPanel {
     }
 
     public boolean isAgentModeAvailable() {
-        return agentModeAvailable;
+        return !legacyAgentControlsHidden && !agentic && agentModeAvailable;
     }
 
     public void setAgentModeAvailable(boolean agentModeAvailable) {
@@ -835,6 +897,9 @@ public class InputBar extends JPanel {
     }
 
     public void requestAgentModeEnabled(boolean enabled) {
+        if (legacyAgentControlsHidden || agentic) {
+            return;
+        }
         if (enabled && !agentModeAvailable) {
             showValidationMessage("Agent Mode is not available for the selected model.");
             updateAgentModePresentation();
@@ -962,8 +1027,8 @@ public class InputBar extends JPanel {
             return;
         }
         boolean selected = webSearchAvailable && webSearchEnabled;
-        webSearchButton.setVisible(webSearchAvailable && !isRecordingOrTranscribing());
-        webSearchButton.setEnabled(isEnabled() && webSearchAvailable && !webSearchLockedEnabled && isComposerMutable());
+        webSearchButton.setVisible(!agentic && webSearchAvailable && !isRecordingOrTranscribing());
+        webSearchButton.setEnabled(webSearchButton.isVisible() && isEnabled() && !webSearchLockedEnabled);
         webSearchButton.setSelected(selected);
         applyToolbarToggleSelection(webSearchButton, selected);
         webSearchButton.setIcon(webSearchIcon(resolveInputIconTint(selected)));
@@ -977,7 +1042,7 @@ public class InputBar extends JPanel {
     }
 
     private void onAgentModeButtonClicked() {
-        if (!isComposerMutable()) {
+        if (legacyAgentControlsHidden || agentic || !isComposerMutable()) {
             return;
         }
         if (!agentModeAvailable) {
@@ -1008,10 +1073,7 @@ public class InputBar extends JPanel {
     }
 
     private void onProjectRootButtonClicked() {
-        if (!isComposerMutable()) {
-            return;
-        }
-        if (!agentModeAvailable) {
+        if (!isComposerMutable() || !isAgentModeAvailable()) {
             return;
         }
 
@@ -1075,8 +1137,8 @@ public class InputBar extends JPanel {
         }
 
         boolean selected = isEnabled() && agentModeAvailable && agentModeEnabled;
-        agentModeButton.setVisible(agentModeAvailable && !isRecordingOrTranscribing());
-        agentModeButton.setEnabled(isEnabled() && agentModeAvailable && isComposerMutable());
+        agentModeButton.setVisible(isAgentModeAvailable() && !isRecordingOrTranscribing());
+        agentModeButton.setEnabled(isEnabled() && agentModeButton.isVisible());
         agentModeButton.setSelected(selected);
         applyToolbarToggleSelection(agentModeButton, selected);
         agentModeButton.setIcon(agentModeIcon(resolveInputIconTint(agentModeAvailable && agentModeEnabled)));
@@ -1091,7 +1153,7 @@ public class InputBar extends JPanel {
             return;
         }
 
-        boolean showProjectRoot = agentModeAvailable && agentModeEnabled && agentProjectRoot != null && isComposerMutable();
+        boolean showProjectRoot = isAgentModeAvailable() && agentModeEnabled && agentProjectRoot != null && isComposerMutable();
         if (!showProjectRoot) {
             if (projectRootRowPanel != null) {
                 projectRootRowPanel.setVisible(false);
@@ -1101,6 +1163,7 @@ public class InputBar extends JPanel {
                 projectRootIconLabel.setToolTipText(null);
             }
             projectRootButton.setVisible(false);
+            projectRootButton.setEnabled(false);
             projectRootButton.setText("");
             projectRootButton.setToolTipText(null);
             if (agentAccessLabel != null) {
@@ -1376,7 +1439,7 @@ public class InputBar extends JPanel {
     }
 
     private void openAttachmentPicker() {
-        if (!isComposerMutable()) {
+        if (agentic || !isComposerMutable()) {
             return;
         }
         SystemFileChooser chooser = new SystemFileChooser();
@@ -1406,7 +1469,7 @@ public class InputBar extends JPanel {
     }
 
     private void addAttachments(List<Path> candidatePaths) {
-        if (!isComposerMutable() || ObjectUtils.isEmpty(candidatePaths)) {
+        if (agentic || !isComposerMutable() || ObjectUtils.isEmpty(candidatePaths)) {
             return;
         }
         clearValidationMessage();
@@ -1999,7 +2062,7 @@ public class InputBar extends JPanel {
     }
 
     private void updateSlashSuggestions() {
-        SlashToken slashToken = detectSlashToken();
+        SlashToken slashToken = agentic ? null : detectSlashToken();
         if (slashToken == null) {
             hideSlashPopup();
             return;
@@ -2611,7 +2674,7 @@ public class InputBar extends JPanel {
         }
 
         boolean reasoningEnabled = !isReasoningPending() && reasoningLevel.enabled();
-        boolean selectable = !isReasoningPending() && reasoningOptions.levels().size() > 1;
+        boolean selectable = !agentic && !isReasoningPending() && reasoningOptions.levels().size() > 1;
         thinkingButton.setVisible(selectable && !isRecordingOrTranscribing());
         if (!selectable) {
             reasoningLevelMenu.setVisible(false);

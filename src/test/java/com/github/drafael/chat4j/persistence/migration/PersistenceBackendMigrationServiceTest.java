@@ -185,6 +185,47 @@ class PersistenceBackendMigrationServiceTest {
         assertThat(subject.loadConversation(unconfirmedId)).isPresent();
     }
 
+    @ParameterizedTest
+    @EnumSource(StorageBackend.class)
+    @DisplayName("Switching storage backends keeps the external agent, workspace and opaque session together")
+    void migrateIfNeeded_whenConversationHasAgentSession_preservesBinding(StorageBackend sourceBackend) throws Exception {
+        StorageBackend targetBackend = sourceBackend == StorageBackend.H2 ? StorageBackend.SQLITE : StorageBackend.H2;
+        var source = PersistenceDataSourceFactory.create(storagePaths, sourceBackend);
+        var dialect = SqlDialects.forBackend(sourceBackend);
+        new DatabaseBootstrap(storagePaths, source, dialect).init();
+        var repository = new ConversationRepository(source, storagePaths.attachmentsDirectory(), dialect);
+        UUID id = UUID.randomUUID();
+        repository.createConversation(new ConversationRepository.CreateConversationCommand(
+                id,
+                "External",
+                null,
+                null,
+                ReasoningLevel.OFF,
+                true,
+                tempDir,
+                false,
+                new ConversationHistoryEntry(UUID.randomUUID(), 1, Message.user("hello")),
+                "opencode"
+        ));
+        repository.bindAgentSession(id, "opencode", "opaque/session:α");
+        settingsRepo.put("chat.storage.backend.active", sourceBackend.settingValue());
+        settingsRepo.put("chat.storage.backend.pending", targetBackend.settingValue());
+        var subject = new PersistenceBackendMigrationService(storagePaths, settingsRepo);
+
+        assertThat(subject.migrateIfNeeded()).isEqualTo(targetBackend);
+
+        var target = new ConversationRepository(
+                PersistenceDataSourceFactory.create(storagePaths, targetBackend),
+                storagePaths.attachmentsDirectory(),
+                SqlDialects.forBackend(targetBackend)
+        );
+        var migrated = target.loadConversation(id).orElseThrow().conversation();
+        assertThat(migrated.agentModeEnabled()).isTrue();
+        assertThat(migrated.agentProjectRoot()).isEqualTo(tempDir.toAbsolutePath().normalize().toString());
+        assertThat(migrated.agentId()).isEqualTo("opencode");
+        assertThat(migrated.agentSessionId()).isEqualTo("opaque/session:α");
+    }
+
     @Test
     @DisplayName("Migration copies chat data from SQLite to H2 and marks H2 active")
     void migrateIfNeeded_whenPendingIsH2_copiesSqliteDataAndMarksH2Active() throws Exception {

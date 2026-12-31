@@ -189,6 +189,11 @@
     var regenerateLabel = row.classList.contains("user")
       ? "Regenerate Response"
       : "Regenerate This Response";
+    var regenerate = row.querySelector('.message-actions button[data-action="regenerate"]')
+      ? '<button data-action="regenerate"><span class="icon regenerate" aria-hidden="true"></span><span class="label">' +
+        regenerateLabel +
+        '</span><span class="shortcut"></span></button>'
+      : "";
     var selection = selectedText().trim();
     var diagram = closest(event.target, ".chat4j-mermaid-display");
     var svgPreview = closest(event.target, "img.svg-preview");
@@ -221,9 +226,7 @@
       '<button data-action="copy"><span class="icon copy" aria-hidden="true"></span><span class="label">Copy Message</span><span class="shortcut"></span></button>' +
       readAloud +
       '<div class="transcript-menu-separator"></div>' +
-      '<button data-action="regenerate"><span class="icon regenerate" aria-hidden="true"></span><span class="label">' +
-      regenerateLabel +
-      '</span><span class="shortcut"></span></button>' +
+      regenerate +
       '<button data-action="export-pdf"' +
       exportDisabled +
       '><span class="icon open-diagram" aria-hidden="true"></span><span class="label">Export to PDF…</span><span class="shortcut"></span></button>';
@@ -488,6 +491,42 @@
     window.addEventListener("resize", updateCustomScrollbar);
     setTimeout(updateCustomScrollbar, 0);
   }
+  window.chat4jRestoreAgentActivities = function (current, next) {
+    var selector = ".row.activity[data-agent-activity-id]";
+    var previous = new Map();
+    var focusTarget = null;
+    current.querySelectorAll(selector).forEach(function (row) {
+      previous.set(row.getAttribute("data-agent-activity-id"), row);
+    });
+    next.querySelectorAll(selector).forEach(function (row) {
+      var oldRow = previous.get(row.getAttribute("data-agent-activity-id"));
+      if (!oldRow) {
+        return;
+      }
+      var oldBox = oldRow.querySelector("details");
+      var box = row.querySelector("details");
+      // Only carry manual choices. An untouched row must follow new status defaults.
+      var expanded = oldRow._chat4jExpanded;
+      if (
+        oldBox &&
+        (expanded !== undefined || oldBox.open !== oldBox.hasAttribute("data-default-open"))
+      ) {
+        expanded = oldBox.open;
+      }
+      if (expanded !== undefined) {
+        row._chat4jExpanded = expanded;
+        if (box) {
+          box.open = expanded;
+        }
+      }
+      if (box && oldRow.contains(document.activeElement)) {
+        focusTarget = box.querySelector(
+          document.activeElement.tagName === "BUTTON" ? "button" : "summary",
+        );
+      }
+    });
+    return focusTarget;
+  };
   window.chat4jInstallTranscriptActions = function () {
     hideTranscriptMenu();
     if (window.chat4jRenderEnhancements) {

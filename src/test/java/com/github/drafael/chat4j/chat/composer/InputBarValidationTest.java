@@ -12,6 +12,8 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import javax.swing.*;
 import javax.swing.plaf.basic.BasicListUI;
 import java.awt.Dimension;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.StringSelection;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicReference;
@@ -25,6 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(InputBarValidationTest.EdtInvocationExtension.class)
 class InputBarValidationTest {
@@ -170,6 +174,213 @@ class InputBarValidationTest {
             subject.setReasoningOptions(ReasoningOptions.of(ReasoningLevel.standardLevels(), ReasoningLevel.HIGH));
             assertThat(subject.getReasoningLevel()).isEqualTo(ReasoningLevel.HIGH);
             assertThat(changes).containsExactly(ReasoningLevel.MEDIUM, ReasoningLevel.HIGH);
+        } finally {
+            subject.removeNotify();
+        }
+    }
+
+    @Test
+    @DisplayName("Agentic readiness ignores provider refreshes but still requires a draft and idle composer")
+    void setExternalMode_whenProviderIsPending_usesExternalAndSharedReadiness() {
+        var subject = new InputBar();
+        try {
+            subject.beginReasoningRefresh();
+            subject.setExternalMode(true, true, Path.of("workspace"), null);
+            assertThat(subject.isSendable()).isFalse();
+
+            subject.setText("  draft  ");
+            assertThat(subject.isSendable()).isTrue();
+            subject.setProviderReady(true);
+            subject.setExternalMode(true, false, null, null);
+            assertThat(subject.isSendable()).isFalse();
+            subject.setExternalMode(true, true, Path.of("workspace"), null);
+            subject.setProviderReady(false);
+            assertThat(subject.isSendable()).isTrue();
+
+            subject.setConversationBusy(true);
+            assertThat(subject.isSendable()).isFalse();
+            subject.setConversationBusy(false);
+            subject.showTranscribingState();
+            assertThat(subject.isSendable()).isFalse();
+            subject.clearSpeechToTextState();
+            assertThat(subject.isSendable()).isTrue();
+
+            subject.setExternalMode(false, true, null, null);
+            assertThat(subject.getRawText()).isEqualTo("  draft  ");
+            assertThat(subject.isSendable()).isFalse();
+            subject.setProviderReady(true);
+            assertThat(subject.isSendable()).isFalse();
+            subject.setReasoningOptions(ReasoningOptions.UNAVAILABLE);
+            assertThat(subject.isSendable()).isTrue();
+        } finally {
+            subject.removeNotify();
+        }
+    }
+
+    @Test
+    @DisplayName("Dictation is available in both modes without a chat provider or workspace when speech is configured")
+    void setSpeechToTextAvailable_withoutSendTarget_controlsMicrophoneInBothModes() throws Exception {
+        var subject = new InputBar();
+        try {
+            var microphone = readComponent(subject, "micButton", JButton.class);
+            subject.setProviderReady(false);
+            assertThat(microphone.isVisible()).isFalse();
+            subject.setSpeechToTextAvailable(true);
+            assertThat(microphone.isVisible()).isTrue();
+            assertThat(microphone.isEnabled()).isTrue();
+
+            subject.setExternalMode(true, false, null, () -> {});
+            assertThat(microphone.isVisible()).isTrue();
+            assertThat(microphone.isEnabled()).isTrue();
+            subject.setSpeechToTextAvailable(false);
+            assertThat(microphone.isVisible()).isFalse();
+        } finally {
+            subject.removeNotify();
+        }
+    }
+
+    @Test
+    @DisplayName("The workspace link follows the active agent and does not change legacy settings")
+    void setExternalMode_whenWorkspaceChanges_replacesCallbackAndKeepsChatControlsHidden() throws Exception {
+        var subject = new InputBar();
+        var selections = new ArrayList<String>();
+        try {
+            subject.setSpeechToTextAvailable(true);
+            subject.setExternalMode(true, false, null, () -> selections.add("old"));
+            var workspace = readComponent(subject, "workspaceButton", JButton.class);
+            assertThat(workspace.getText()).isEqualTo("Choose workspace");
+            assertThat(workspace.isEnabled()).isTrue();
+
+            subject.setExternalMode(true, true, Path.of("project"), () -> selections.add("new"));
+            subject.setReasoningOptions(ReasoningOptions.of(ReasoningLevel.standardLevels()));
+            subject.setWebSearchPresentation(true, true, false);
+            subject.setAgentModeAvailable(true);
+            subject.updateUI();
+            assertThat(workspace.getParent().isVisible()).isTrue();
+            assertThat(workspace.getText()).isEqualTo("project");
+            assertThat(workspace.getParent().getComponents())
+                    .anyMatch(component -> component instanceof JLabel label && "Agent-managed".equals(label.getText()));
+            assertThat(readComponent(subject, "attachButton", JButton.class).isVisible()).isFalse();
+            assertThat(readThinkingButton(subject).isVisible()).isFalse();
+            assertThat(readWebSearchButton(subject).isVisible()).isFalse();
+            assertThat(readAgentModeButton(subject).isVisible()).isFalse();
+            assertThat(readCommandCenterButton(subject).isEnabled()).isTrue();
+            assertThat(readComponent(subject, "micButton", JButton.class).isVisible()).isTrue();
+
+            workspace.doClick(0);
+            subject.setConversationBusy(true);
+            workspace.doClick(0);
+            assertThat(selections).containsExactly("new");
+            assertThat(subject.getAgentProjectRoot()).isNull();
+            subject.setConversationBusy(false);
+            subject.setExternalMode(false, false, null, null);
+            assertThat(workspace.getParent().isVisible()).isFalse();
+            assertThat(readComponent(subject, "attachButton", JButton.class).isVisible()).isTrue();
+            assertThat(readWebSearchButton(subject).isVisible()).isTrue();
+            assertThat(readThinkingButton(subject).isVisible()).isTrue();
+        } finally {
+            subject.removeNotify();
+        }
+    }
+
+    @Test
+    @DisplayName("Agentic keeps slash input as text and never offers Chat skills")
+    @SuppressWarnings("unchecked")
+    void setExternalMode_withSlashDraft_hidesChatSkillsUntilChatReturns() throws Exception {
+        var subject = new InputBar();
+        try {
+            var field = InputBar.class.getDeclaredField("availableSkills");
+            field.setAccessible(true);
+            var skills = (List<SkillCommand>) field.get(subject);
+            skills.add(new SkillCommand("review", "Review files"));
+            var refresh = InputBar.class.getDeclaredMethod("updateSlashSuggestions");
+            refresh.setAccessible(true);
+            var list = readSlashSuggestionsList(subject);
+            var editor = readInputTextArea(subject);
+            subject.setText("/review");
+            refresh.invoke(subject);
+            assertThat(list.getModel().getSize()).isOne();
+
+            subject.setExternalMode(true, false, null, null);
+            assertThat(list.getModel().getSize()).isZero();
+            refresh.invoke(subject);
+            assertThat(list.getModel().getSize()).isZero();
+            assertThat(editor.getClientProperty("JTextField.placeholderText").toString()).doesNotContain("skills");
+            assertThat(subject.getRawText()).isEqualTo("/review");
+
+            subject.setExternalMode(false, false, null, null);
+            refresh.invoke(subject);
+            assertThat(list.getModel().getSize()).isOne();
+            assertThat(editor.getClientProperty("JTextField.placeholderText").toString()).contains("/ for skills");
+        } finally {
+            subject.removeNotify();
+        }
+    }
+
+    @Test
+    @DisplayName("Agentic accepts text paste but rejects file transfers and drops until Chat returns")
+    void setExternalMode_whenAgentic_allowsOnlyPlainTextPaste() throws Exception {
+        var subject = new InputBar();
+        try {
+            var editor = readInputTextArea(subject);
+            var handler = editor.getTransferHandler();
+            var files = new TransferHandler.TransferSupport(editor, new StringSelection("file path") {
+                @Override
+                public boolean isDataFlavorSupported(DataFlavor flavor) {
+                    return DataFlavor.javaFileListFlavor.equals(flavor) || super.isDataFlavorSupported(flavor);
+                }
+            });
+            var drop = mock(TransferHandler.TransferSupport.class);
+            when(drop.isDrop()).thenReturn(true);
+            when(drop.getComponent()).thenReturn(editor);
+            when(drop.isDataFlavorSupported(DataFlavor.stringFlavor)).thenReturn(true);
+
+            subject.setExternalMode(true, false, null, null);
+            subject.requestAttachmentPicker();
+            assertThat(handler.canImport(files)).isFalse();
+            assertThat(handler.importData(files)).isFalse();
+            assertThat(handler.canImport(drop)).isFalse();
+            var shell = readComponent(subject, "composerShell", JPanel.class);
+            assertThat(shell.getTransferHandler().canImport(new TransferHandler.TransferSupport(shell, files.getTransferable())))
+                    .isFalse();
+            var paste = new TransferHandler.TransferSupport(editor, new StringSelection("draft"));
+            assertThat(handler.importData(paste)).isTrue();
+            assertThat(subject.getRawText()).isEqualTo("draft");
+            assertThat(subject.getComposerState().attachments()).isEmpty();
+
+            subject.setExternalMode(false, false, null, null);
+            assertThat(editor.getTransferHandler().canImport(files)).isTrue();
+            assertThat(editor.getTransferHandler().canImport(drop)).isTrue();
+        } finally {
+            subject.removeNotify();
+        }
+    }
+
+    @Test
+    @DisplayName("Hiding the legacy toggle suppresses its shortcuts and survives provider and theme changes")
+    void hideLegacyAgentControls_whenCapabilitiesRefresh_keepsLegacyControlsInert() throws Exception {
+        var subject = new InputBar();
+        try {
+            subject.setAgentModeAvailable(true);
+            subject.setAgentProjectRoot(Path.of(".").toAbsolutePath().normalize());
+            subject.setAgentModeEnabled(true);
+            subject.hideLegacyAgentControls();
+            subject.setAgentModeAvailable(false);
+            subject.setAgentModeAvailable(true);
+            subject.setEnabled(false);
+            subject.setEnabled(true);
+            subject.updateUI();
+
+            assertThat(subject.isAgentModeAvailable()).isFalse();
+            assertThat(readAgentModeButton(subject).isVisible()).isFalse();
+            assertThat(readProjectRootButton(subject).isVisible()).isFalse();
+            assertThat(readComponent(subject, "agentAccessLabel", JLabel.class).isVisible()).isFalse();
+            readAgentModeButton(subject).doClick(0);
+            subject.requestAgentModeEnabled(false);
+            assertThat(subject.isAgentModeEnabled()).isTrue();
+            subject.setAgentModeEnabled(false);
+            subject.requestAgentModeEnabled(true);
+            assertThat(subject.isAgentModeEnabled()).isFalse();
         } finally {
             subject.removeNotify();
         }
@@ -561,6 +772,12 @@ class InputBarValidationTest {
         Field field = InputBar.class.getDeclaredField("validationLabel");
         field.setAccessible(true);
         return (JLabel) field.get(inputBar);
+    }
+
+    private <T extends JComponent> T readComponent(InputBar inputBar, String name, Class<T> type) throws Exception {
+        Field field = InputBar.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return type.cast(field.get(inputBar));
     }
 
     private JButton readProjectRootButton(InputBar inputBar) throws Exception {

@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.apache.commons.lang3.Validate;
 
 import static java.util.Collections.emptyList;
 import static java.util.stream.Collectors.toCollection;
@@ -304,12 +305,37 @@ public class ConversationRepository {
         boolean effectiveEnabled = agentModeEnabled && normalizedRoot != null;
         try (Connection connection = dataSource.getConnection();
              PreparedStatement ps = connection.prepareStatement(
-                     "UPDATE conversations SET agent_mode_enabled = ?, agent_project_root = ? WHERE id = ?"
+                     """
+                     UPDATE conversations SET agent_mode_enabled = ?, agent_project_root = ?
+                     WHERE id = ? AND (agent_id IS NULL OR (agent_mode_enabled = ? AND agent_project_root = ?))
+                     """
              )) {
+            String root = normalizedRoot == null ? null : normalizedRoot.toString();
             ps.setBoolean(1, effectiveEnabled);
-            ps.setString(2, normalizedRoot == null ? null : normalizedRoot.toString());
+            ps.setString(2, root);
             sqlDialect.bindUuid(ps, 3, id);
+            ps.setBoolean(4, effectiveEnabled);
+            ps.setString(5, root);
             requireOneRow(ps.executeUpdate(), "agent settings", id);
+        }
+    }
+
+    public void bindAgentSession(UUID conversationId, String agentId, String sessionId) throws SQLException {
+        Objects.requireNonNull(conversationId, "conversationId can't be null");
+        Validate.notBlank(agentId, "agentId must not be blank");
+        Validate.notBlank(sessionId, "sessionId must not be blank");
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                     """
+                     UPDATE conversations SET agent_session_id = ?
+                     WHERE id = ? AND agent_id = ? AND (agent_session_id IS NULL OR agent_session_id = ?)
+                     """
+             )) {
+            ps.setString(1, sessionId);
+            sqlDialect.bindUuid(ps, 2, conversationId);
+            ps.setString(3, agentId);
+            ps.setString(4, sessionId);
+            requireOneRow(ps.executeUpdate(), "agent session binding", conversationId);
         }
     }
 
@@ -386,7 +412,7 @@ public class ConversationRepository {
             try (PreparedStatement ps = connection.prepareStatement(
                     """
                     SELECT c.id AS c_id, c.title, c.provider, c.model, c.is_favorite, c.reasoning_level,
-                           c.agent_mode_enabled, c.agent_project_root, c.web_search_enabled,
+                           c.agent_mode_enabled, c.agent_project_root, c.web_search_enabled, c.agent_id, c.agent_session_id,
                            c.created_at AS c_created_at, c.updated_at AS c_updated_at,
                            m.id AS m_id, m.role, m.content, m.content_json, m.meta_json, m.created_at AS m_created_at,
                            m.ordinal
@@ -425,7 +451,12 @@ public class ConversationRepository {
         grouped.put("Favorites", new ArrayList<>());
         try (Connection connection = dataSource.getConnection()) {
             try (PreparedStatement ps = connection.prepareStatement(
-                    "SELECT id AS c_id, title, provider, model, is_favorite, reasoning_level, agent_mode_enabled, agent_project_root, web_search_enabled, created_at AS c_created_at, updated_at AS c_updated_at FROM conversations ORDER BY updated_at DESC"
+                    """
+                    SELECT id AS c_id, title, provider, model, is_favorite, reasoning_level,
+                           agent_mode_enabled, agent_project_root, web_search_enabled, agent_id, agent_session_id,
+                           created_at AS c_created_at, updated_at AS c_updated_at
+                    FROM conversations ORDER BY updated_at DESC
+                    """
             ); ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ConversationRecord record = readConversation(rs);
@@ -446,7 +477,7 @@ public class ConversationRepository {
     public List<SearchResult> search(String query) throws SQLException {
         String sql = """
                 WITH hits AS (
-                    SELECT c.id, c.title, c.provider, c.model, c.updated_at, m.content,
+                    SELECT c.id, c.title, c.provider, c.model, c.agent_id, c.agent_project_root, c.updated_at, m.content,
                            INSTR(LOWER(m.content), q.term) - 1 AS match_start, LENGTH(q.term) AS match_length
                     FROM (SELECT LOWER(?) AS term) q CROSS JOIN conversations c
                     LEFT JOIN messages m ON m.id = (
@@ -459,7 +490,8 @@ public class ConversationRepository {
                 ), positions AS (
                     SELECT hits.*, %s AS first_unit, %s AS last_unit FROM hits
                 )
-                SELECT id, title, provider, model, first_unit, last_unit, LENGTH(content) AS full_length,
+                SELECT id, title, provider, model, agent_id, agent_project_root, first_unit, last_unit,
+                       LENGTH(content) AS full_length,
                        SUBSTRING(content, CASE WHEN first_unit > %d THEN first_unit - %d + 1 ELSE 1 END, %d) AS preview
                 FROM positions ORDER BY updated_at DESC
                 """.formatted(
@@ -478,7 +510,9 @@ public class ConversationRepository {
                             rs.getString("title"),
                             rs.getString("provider"),
                             rs.getString("model"),
-                            searchSnippet(rs)
+                            searchSnippet(rs),
+                            rs.getString("agent_id"),
+                            rs.getString("agent_project_root")
                     ));
                 }
             }
@@ -578,8 +612,8 @@ public class ConversationRepository {
                 """
                 INSERT INTO conversations (
                     id, title, provider, model, reasoning_level, agent_mode_enabled,
-                    agent_project_root, web_search_enabled
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    agent_project_root, web_search_enabled, agent_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """
         )) {
             sqlDialect.bindUuid(ps, 1, command.conversationId());
@@ -591,6 +625,7 @@ public class ConversationRepository {
             ps.setBoolean(6, command.agentModeEnabled() && root != null);
             ps.setString(7, root == null ? null : root.toString());
             ps.setBoolean(8, command.webSearchEnabled());
+            ps.setString(9, command.agentId());
             ps.executeUpdate();
         }
     }
@@ -730,7 +765,7 @@ public class ConversationRepository {
         try (PreparedStatement ps = connection.prepareStatement(
                 """
                 SELECT title, provider, model, reasoning_level, agent_mode_enabled, agent_project_root,
-                       web_search_enabled
+                       web_search_enabled, agent_id
                 FROM conversations
                 WHERE id = ?
                 """
@@ -754,6 +789,7 @@ public class ConversationRepository {
                         && Objects.equals(rs.getString("reasoning_level"), command.reasoningLevel().toSettingValue())
                         && storedAgentEnabledPresent
                         && storedAgentEnabled == agentEnabled
+                        && Objects.equals(rs.getString("agent_id"), command.agentId())
                         && Objects.equals(rs.getString("agent_project_root"), root == null ? null : root.toString())
                         && storedWebSearchEnabledPresent
                         && storedWebSearchEnabled == command.webSearchEnabled();
@@ -863,10 +899,20 @@ public class ConversationRepository {
 
     private ConversationRecord readConversation(ResultSet rs) throws SQLException {
         return new ConversationRecord(
-                sqlDialect.readUuid(rs, "c_id"), rs.getString("title"), rs.getString("provider"), rs.getString("model"),
-                rs.getBoolean("is_favorite"), rs.getString("reasoning_level"), rs.getBoolean("agent_mode_enabled"),
-                rs.getString("agent_project_root"), rs.getBoolean("web_search_enabled"),
-                rs.getTimestamp("c_created_at").toLocalDateTime(), rs.getTimestamp("c_updated_at").toLocalDateTime());
+                sqlDialect.readUuid(rs, "c_id"),
+                rs.getString("title"),
+                rs.getString("provider"),
+                rs.getString("model"),
+                rs.getBoolean("is_favorite"),
+                rs.getString("reasoning_level"),
+                rs.getBoolean("agent_mode_enabled"),
+                rs.getString("agent_project_root"),
+                rs.getBoolean("web_search_enabled"),
+                rs.getTimestamp("c_created_at").toLocalDateTime(),
+                rs.getTimestamp("c_updated_at").toLocalDateTime(),
+                rs.getString("agent_id"),
+                rs.getString("agent_session_id")
+        );
     }
 
     private void updateConversation(UUID id, String sql, StatementBinder binder) throws SQLException {
@@ -988,14 +1034,47 @@ public class ConversationRepository {
             boolean agentModeEnabled,
             Path agentProjectRoot,
             boolean webSearchEnabled,
-            ConversationHistoryEntry firstEntry
+            ConversationHistoryEntry firstEntry,
+            String agentId
     ) {
+        public CreateConversationCommand(
+                UUID conversationId,
+                String title,
+                String provider,
+                String model,
+                ReasoningLevel reasoningLevel,
+                boolean agentModeEnabled,
+                Path agentProjectRoot,
+                boolean webSearchEnabled,
+                ConversationHistoryEntry firstEntry
+        ) {
+            this(
+                    conversationId,
+                    title,
+                    provider,
+                    model,
+                    reasoningLevel,
+                    agentModeEnabled,
+                    agentProjectRoot,
+                    webSearchEnabled,
+                    firstEntry,
+                    null
+            );
+        }
+
         public CreateConversationCommand {
             Objects.requireNonNull(conversationId, "conversationId can't be null");
             reasoningLevel = reasoningLevel == null ? ReasoningLevel.OFF : reasoningLevel;
             Objects.requireNonNull(firstEntry, "firstEntry can't be null");
             if (firstEntry.ordinal() != 1) {
                 throw new IllegalArgumentException("First entry ordinal must be one");
+            }
+            if (agentId != null) {
+                Validate.notBlank(agentId, "agentId must not be blank");
+                Validate.isTrue(
+                        agentModeEnabled && agentProjectRoot != null,
+                        "External agents require agent mode and a workspace"
+                );
             }
         }
     }
@@ -1016,7 +1095,19 @@ public class ConversationRepository {
         }
     }
 
-    public record SearchResult(UUID id, String title, String provider, String model, String snippet) {
+    public record SearchResult(
+            UUID id,
+            String title,
+            String provider,
+            String model,
+            String snippet,
+            String agentId,
+            String agentProjectRoot
+    ) {
+        @Override
+        public String toString() {
+            return "SearchResult[id=%s, agentId=%s]".formatted(id, agentId);
+        }
     }
 
     public record ConversationRecord(
@@ -1030,8 +1121,44 @@ public class ConversationRepository {
             String agentProjectRoot,
             boolean webSearchEnabled,
             LocalDateTime createdAt,
-            LocalDateTime updatedAt
+            LocalDateTime updatedAt,
+            String agentId,
+            String agentSessionId
     ) {
+        public ConversationRecord(
+                UUID id,
+                String title,
+                String provider,
+                String model,
+                boolean isFavorite,
+                String reasoningLevel,
+                boolean agentModeEnabled,
+                String agentProjectRoot,
+                boolean webSearchEnabled,
+                LocalDateTime createdAt,
+                LocalDateTime updatedAt
+        ) {
+            this(
+                    id,
+                    title,
+                    provider,
+                    model,
+                    isFavorite,
+                    reasoningLevel,
+                    agentModeEnabled,
+                    agentProjectRoot,
+                    webSearchEnabled,
+                    createdAt,
+                    updatedAt,
+                    null,
+                    null
+            );
+        }
+
+        @Override
+        public String toString() {
+            return "ConversationRecord[id=%s, agentId=%s, agentSessionId=****]".formatted(id, agentId);
+        }
     }
 
     public record MessageRecord(UUID id, int ordinal, Message message) {

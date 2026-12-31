@@ -32,6 +32,8 @@ public final class ChatEmptyStatePanel extends JPanel {
     private static final int CHIP_GAP = 8;
     private static final int CHIPS_MAX_WIDTH = 720;
 
+    private enum Mode { LEGACY, CHAT_ONLY, CHAT_WITH_AGENTIC, AGENTIC }
+
     private final List<ChatPanel.PromptQuickAction> promptQuickActions;
     private final EmptyStateActions actions;
 
@@ -40,14 +42,38 @@ public final class ChatEmptyStatePanel extends JPanel {
             EmptyStateActions actions,
             boolean webSearchAvailable
     ) {
+        this(promptQuickActions, actions, webSearchAvailable, Mode.LEGACY);
+    }
+
+    public ChatEmptyStatePanel(
+            List<ChatPanel.PromptQuickAction> promptQuickActions,
+            EmptyStateActions actions,
+            boolean webSearchAvailable,
+            boolean offerAgentic,
+            boolean agentic
+    ) {
+        this(
+                promptQuickActions,
+                actions,
+                webSearchAvailable,
+                agentic ? Mode.AGENTIC : offerAgentic ? Mode.CHAT_WITH_AGENTIC : Mode.CHAT_ONLY
+        );
+    }
+
+    private ChatEmptyStatePanel(
+            List<ChatPanel.PromptQuickAction> promptQuickActions,
+            EmptyStateActions actions,
+            boolean webSearchAvailable,
+            Mode mode
+    ) {
         this.promptQuickActions = List.copyOf(promptQuickActions);
         this.actions = actions;
         setLayout(new GridBagLayout());
         setOpaque(false);
-        add(createContent(webSearchAvailable));
+        add(createContent(webSearchAvailable, mode));
     }
 
-    private JPanel createContent(boolean webSearchAvailable) {
+    private JPanel createContent(boolean webSearchAvailable, Mode mode) {
         JPanel content = new JPanel();
         content.setOpaque(false);
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
@@ -73,7 +99,12 @@ public final class ChatEmptyStatePanel extends JPanel {
         title.setAlignmentX(Component.CENTER_ALIGNMENT);
         content.add(title);
 
-        JLabel subtitle = new JLabel("Chat, search the web, or run an agent task against a project.");
+        JLabel subtitle = new JLabel(switch (mode) {
+            case LEGACY -> "Chat, search the web, or run an agent task against a project.";
+            case CHAT_ONLY -> "Ask a question or attach a file.";
+            case CHAT_WITH_AGENTIC -> "Ask a question, attach a file, or work with an installed agent.";
+            case AGENTIC -> "Choose a workspace and describe your task.";
+        });
         Fonts.apply(subtitle, Font.PLAIN, Fonts.SIZE_BODY);
         subtitle.setForeground(UIManager.getColor("Label.disabledForeground"));
         subtitle.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -83,15 +114,26 @@ public final class ChatEmptyStatePanel extends JPanel {
 
         JPanel suggestions = new WrappingChipsPanel(CHIPS_MAX_WIDTH, CHIP_GAP);
         suggestions.setOpaque(false);
-        suggestions.add(createSuggestionChip("Review codebase", actions.enableAgentMode()));
-        suggestions.add(createSuggestionChip("Explain selected file", actions.openAttachmentPicker()));
-        suggestions.add(createSuggestionChip("Draft commit message", actions.enableAgentMode()));
-        if (webSearchAvailable) {
-            suggestions.add(createSuggestionChip("Search the web", actions.enableWebSearch()));
+        if (mode == Mode.AGENTIC) {
+            suggestions.add(createEmptyStateChip("Choose workspace", true, actions.enableAgentMode()));
+        } else {
+            if (mode == Mode.LEGACY) {
+                suggestions.add(createSuggestionChip("Review codebase", actions.enableAgentMode()));
+            }
+            suggestions.add(createSuggestionChip("Explain selected file", actions.openAttachmentPicker()));
+            if (mode == Mode.LEGACY) {
+                suggestions.add(createSuggestionChip("Draft commit message", actions.enableAgentMode()));
+            }
+            if (webSearchAvailable) {
+                suggestions.add(createSuggestionChip("Search the web", actions.enableWebSearch()));
+            }
+            if (mode == Mode.CHAT_WITH_AGENTIC) {
+                suggestions.add(createEmptyStateChip("Agentic", true, actions.enableAgentMode()));
+            }
+            promptQuickActions.stream()
+                    .map(this::createPromptActionChip)
+                    .forEach(suggestions::add);
         }
-        promptQuickActions.stream()
-                .map(this::createPromptActionChip)
-                .forEach(suggestions::add);
         content.add(suggestions);
 
         return content;

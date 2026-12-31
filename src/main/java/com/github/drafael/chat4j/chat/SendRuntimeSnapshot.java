@@ -10,13 +10,14 @@ record SendRuntimeSnapshot(
         ProviderRegistry.ProviderDef providerDefinition,
         String modelId,
         NativeWebSearchOutcome webSearchOutcome
-) {
+) implements ExecutionTarget {
     SendRuntimeSnapshot {
         Objects.requireNonNull(providerDefinition, "providerDefinition should not be null");
         Objects.requireNonNull(webSearchOutcome, "webSearchOutcome should not be null");
     }
 
-    String providerName() {
+    @Override
+    public String providerName() {
         return providerDefinition.name();
     }
 

@@ -6,6 +6,8 @@ import com.formdev.flatlaf.icons.FlatSearchIcon;
 import com.formdev.flatlaf.icons.FlatTreeCollapsedIcon;
 import com.formdev.flatlaf.icons.FlatTreeExpandedIcon;
 import com.formdev.flatlaf.ui.FlatLineBorder;
+import com.github.drafael.chat4j.chat.ui.AgentIcons;
+import com.github.drafael.chat4j.chat.ui.ConversationTitles;
 import com.github.drafael.chat4j.persistence.conversation.ConversationPersistenceCoordinator;
 import com.github.drafael.chat4j.persistence.conversation.ConversationPersistenceIndeterminateException;
 import com.github.drafael.chat4j.persistence.conversation.ConversationPersistencePrerequisiteIndeterminateException;
@@ -561,7 +563,7 @@ public class SidebarPanel extends JPanel {
             .map(conversation -> switch (resolveHoverIcon(event)) {
                 case TRASH -> "Delete, Shift+Delete to skip confirmation";
                 case STAR -> favoriteValue(conversation) ? "Remove from favorites" : "Add to favorites";
-                case NONE -> null;
+                case NONE -> conversation.agentId() == null ? null : conversation.provider();
             })
             .orElse(null);
     }
@@ -594,7 +596,7 @@ public class SidebarPanel extends JPanel {
         }
 
         JLabel label = conversationRendererLabel(conversation.get(), index);
-        if (!isConversationTitleTrimmed(conversation.get().title(), label, visible.width)) {
+        if (!isConversationTitleTrimmed(label.getText(), label, visible.width)) {
             return;
         }
 
@@ -977,6 +979,7 @@ public class SidebarPanel extends JPanel {
 
     private boolean conversationMatches(ConversationRecord record, String normalizedQuery) {
         return Strings.CI.contains(record.title(), normalizedQuery)
+                || Strings.CI.contains(workspaceName(record), normalizedQuery)
                 || Strings.CI.contains(record.provider(), normalizedQuery)
                 || Strings.CI.contains(record.model(), normalizedQuery);
     }
@@ -1158,8 +1161,14 @@ public class SidebarPanel extends JPanel {
                 record.provider(),
                 record.model(),
                 record.isFavorite(),
-                record.updatedAt()
+                record.updatedAt(),
+                record.agentId(),
+                workspaceName(record)
         );
+    }
+
+    private static String workspaceName(ConversationRecord record) {
+        return ConversationTitles.workspaceName(record.agentId(), record.agentProjectRoot());
     }
 
     private void restoreSelection(int index) {
@@ -1793,6 +1802,10 @@ public class SidebarPanel extends JPanel {
     }
 
     private final class ConversationCellRenderer extends DefaultListCellRenderer {
+        private ConversationCellRenderer() {
+            // Folder names and conversation titles are plain text, even if they start with <html>.
+            putClientProperty("html.disable", true);
+        }
 
         @Override
         public Component getListCellRendererComponent(
@@ -1817,16 +1830,17 @@ public class SidebarPanel extends JPanel {
             if (value instanceof ConversationItem conversation) {
                 var label = (JLabel) super.getListCellRendererComponent(
                     list,
-                    conversation.title(),
+                    conversation.displayTitle(),
                     index,
                     isSelected,
                     cellHasFocus
                 );
                 label.setBorder(new EmptyBorder(6, 14, 6, 10));
                 Fonts.apply(label, Font.PLAIN, Fonts.SIZE_BODY);
-                label.setIcon(streamingConversationIds.contains(conversation.id())
-                        ? loadingIcon
-                        : providerIcon(conversation.provider()));
+                boolean agentic = conversation.agentId() != null;
+                Icon icon = agentic ? AgentIcons.forAgent(conversation.agentId()) : providerIcon(conversation.provider());
+                label.setIcon(streamingConversationIds.contains(conversation.id()) ? loadingIcon : icon);
+                label.getAccessibleContext().setAccessibleName(agentic ? conversation.provider() + " · " + label.getText() : null);
                 label.setIconTextGap(8);
 
                 if (isSelected) {
