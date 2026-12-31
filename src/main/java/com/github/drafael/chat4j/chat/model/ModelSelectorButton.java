@@ -120,7 +120,7 @@ public class ModelSelectorButton extends JButton {
         int chevronWidth = fmSecondary.stringWidth("\u25BE");
         int providerWidth = providerContentWidth(fmSecondary);
         int modelMaxWidth = Math.max(1, contentWidth - providerWidth - chevronWidth - 6);
-        String modelText = clipText(modelName, fmPrimary, modelMaxWidth);
+        String modelText = ModelRowComponent.clipTextToWidth(modelName, fmPrimary, modelMaxWidth);
         int modelWidth = fmPrimary.stringWidth(modelText);
         int totalWidth = providerWidth + modelWidth + chevronWidth + 6;
         int x = Math.max(HORIZONTAL_CONTENT_PADDING / 2, (getWidth() - totalWidth) / 2);
@@ -201,32 +201,6 @@ public class ModelSelectorButton extends JButton {
 
         Window window = SwingUtilities.getWindowAncestor(this);
         return window != null ? window.getWidth() : 0;
-    }
-
-    private static String clipText(String text, FontMetrics metrics, int maxWidth) {
-        if (StringUtils.isEmpty(text) || metrics.stringWidth(text) <= maxWidth) {
-            return text;
-        }
-
-        String ellipsis = "…";
-        int ellipsisWidth = metrics.stringWidth(ellipsis);
-        if (ellipsisWidth >= maxWidth) {
-            return ellipsis;
-        }
-
-        int low = 0;
-        int high = text.length();
-        while (low < high) {
-            int mid = (low + high + 1) / 2;
-            int width = metrics.stringWidth(text.substring(0, mid)) + ellipsisWidth;
-            if (width <= maxWidth) {
-                low = mid;
-            } else {
-                high = mid - 1;
-            }
-        }
-
-        return text.substring(0, low) + ellipsis;
     }
 
     private Font modelNameFont() {

@@ -7,10 +7,13 @@ import org.junit.jupiter.api.Test;
 import javax.swing.Icon;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Method;
 import java.util.concurrent.Callable;
@@ -132,6 +135,67 @@ class ModelSelectorButtonTest {
         });
 
         assertThat(preferredWidth).isEqualTo(600);
+    }
+
+    @Test
+    @DisplayName("Selector paints whole code points without changing the selected model")
+    void paint_whenModelNameContainsSupplementaryCodePoint_clipsWithoutSplittingIt() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Object previous = UIManager.get("monospaced.font");
+            UIManager.put("monospaced.font", new Font(Font.DIALOG, Font.PLAIN, Fonts.SIZE_BODY));
+            try {
+                var subject = new ModelSelectorButton();
+                var reference = new ModelSelectorButton();
+                String firstTwoCodePoints = "A\uD83D\uDE00";
+                String modelName = firstTwoCodePoints + "-local-model";
+                subject.setSelection("", modelName);
+
+                Graphics2D graphics = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
+                try {
+                    graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                    var primary = graphics.getFontMetrics(new Font(Font.DIALOG, Font.BOLD, Fonts.scale(Fonts.SIZE_BODY)));
+                    var secondary = graphics.getFontMetrics(Fonts.of(Font.PLAIN, Fonts.SIZE_COMPACT));
+                    int reservedWidth = 24 + 6 + secondary.stringWidth("\u25BE");
+                    int ellipsisWidth = primary.stringWidth("…");
+                    int wholeCodePointWidth = primary.stringWidth(firstTwoCodePoints) + ellipsisWidth;
+
+                    assertPaintsLabel(subject, reference, reservedWidth + wholeCodePointWidth - 1, "A…");
+                    assertPaintsLabel(subject, reference, reservedWidth + wholeCodePointWidth, firstTwoCodePoints + "…");
+                    assertPaintsLabel(subject, reference, reservedWidth + ellipsisWidth - 1, "…");
+                    assertPaintsLabel(subject, reference, reservedWidth + primary.stringWidth(modelName), modelName);
+                } finally {
+                    graphics.dispose();
+                }
+
+                String interactionText = "Current model: %s. Select a model.".formatted(modelName);
+                assertThat(subject.getModelName()).isEqualTo(modelName);
+                assertThat(subject.getToolTipText()).isEqualTo(interactionText);
+                assertThat(subject.getAccessibleContext().getAccessibleName()).isEqualTo(interactionText);
+            } finally {
+                UIManager.put("monospaced.font", previous);
+            }
+        });
+    }
+
+    private static void assertPaintsLabel(ModelSelectorButton subject, ModelSelectorButton reference,
+                                          int width, String expectedLabel) {
+        reference.setSelection("", expectedLabel);
+        assertThat(paintPixels(subject, width))
+                .as("selector painted at width %s with label %s", width, expectedLabel)
+                .isEqualTo(paintPixels(reference, width));
+    }
+
+    private static int[] paintPixels(ModelSelectorButton button, int width) {
+        int height = button.getPreferredSize().height;
+        button.setSize(width, height);
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            button.paint(graphics);
+        } finally {
+            graphics.dispose();
+        }
+        return image.getRGB(0, 0, width, height, null, 0, width);
     }
 
     private <T> T callOnEdt(Callable<T> action) throws Exception {

@@ -6,7 +6,10 @@ import org.junit.jupiter.api.Test;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Font;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -139,6 +142,46 @@ class ModelRowComponentTest {
         SwingUtilities.invokeAndWait(() -> fireMousePressed(favoriteLabel(row)));
 
         assertThat(toggleCalls).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("Model row clips at whole code points and restores the full label when widened")
+    void resize_whenModelIdContainsSupplementaryCodePoint_clipsWithoutSplittingIt() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            String firstTwoCodePoints = "A\uD83D\uDE00";
+            String modelId = firstTwoCodePoints + "-local-model";
+            var row = new ModelRowComponent("LM Studio", modelId, true, false, false, false, false, noOpListener());
+            JPanel panel = row.panel();
+            var label = (JLabel) ((BorderLayout) panel.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+            label.setFont(new Font(Font.DIALOG, Font.PLAIN, 24));
+            var metrics = label.getFontMetrics(label.getFont());
+            int ellipsisWidth = metrics.stringWidth("…");
+            int wholeCodePointWidth = metrics.stringWidth(firstTwoCodePoints) + ellipsisWidth;
+
+            resizeNameLabel(panel, label, wholeCodePointWidth - 1);
+            assertThat(label.getText()).isEqualTo("A…");
+            assertThat(label.getToolTipText()).isEqualTo(modelId);
+            assertThat(label.getAccessibleContext().getAccessibleDescription()).isEqualTo(modelId);
+            assertThat(row.modelId()).isEqualTo(modelId);
+
+            resizeNameLabel(panel, label, wholeCodePointWidth);
+            assertThat(label.getText()).isEqualTo(firstTwoCodePoints + "…");
+
+            resizeNameLabel(panel, label, ellipsisWidth - 1);
+            assertThat(label.getText()).isEqualTo("…");
+
+            resizeNameLabel(panel, label, metrics.stringWidth(modelId));
+            assertThat(label.getText()).isEqualTo(modelId);
+            assertThat(label.getToolTipText()).isNull();
+        });
+    }
+
+    private static void resizeNameLabel(JPanel panel, JLabel label, int width) {
+        label.setSize(width, 32);
+        var event = new ComponentEvent(panel, ComponentEvent.COMPONENT_RESIZED);
+        for (var listener : panel.getComponentListeners()) {
+            listener.componentResized(event);
+        }
     }
 
     private static ModelRowComponent.Listener noOpListener() {
