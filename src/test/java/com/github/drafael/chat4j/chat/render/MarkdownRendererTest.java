@@ -3,6 +3,8 @@ package com.github.drafael.chat4j.chat.render;
 import org.jsoup.Jsoup;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -235,19 +237,35 @@ class MarkdownRendererTest {
         assertThat(cells.get(2).select("code").eachText()).containsExactly("C | D");
     }
 
-    @Test
-    @DisplayName("Backticks inside table math do not start a code span")
-    void toHtml_whenTableMathContainsBackticks_recognizesTheFollowingCodeSpan() {
+    @ParameterizedTest
+    @ValueSource(strings = {"`", "``"})
+    @DisplayName("Backticks inside table math cannot open or close code in other cells")
+    void toHtml_whenTableMathContainsBackticks_recognizesTheFollowingCodeSpan(String strayTicks) {
         String body = renderBody("""
                 | Label | Value | Notes | End |
                 | --- | --- | --- | --- |
-                | stray ` | $P(``A|B)$ | ``C \\| D | E`` | Last |
+                | stray %s | $P(``A|B)$ | ``C \\| D | E`` | Last |
+                """.formatted(strayTicks));
+        var cells = Jsoup.parseBodyFragment(body).select("table.md-table tr").get(1).select("td");
+
+        assertThat(cells.eachText()).containsExactly("stray " + strayTicks, "$P(``A|B)$", "C | D | E", "Last");
+        assertThat(cells.get(1).select("code.md-latex-inline").eachText()).containsExactly("$P(``A|B)$");
+        assertThat(cells.get(2).select("code").eachText()).containsExactly("C | D | E");
+    }
+
+    @Test
+    @DisplayName("A shell variable at the end of a code cell does not start math in the next cell")
+    void toHtml_whenTableCodeContainsDollarBeforeMath_keepsCellsSeparate() {
+        String body = renderBody("""
+                | Command | Value |
+                | --- | --- |
+                | `echo text | $PAGER` | $x$ |
                 """);
         var cells = Jsoup.parseBodyFragment(body).select("table.md-table tr").get(1).select("td");
 
-        assertThat(cells.eachText()).containsExactly("stray `", "$P(``A|B)$", "C | D | E", "Last");
-        assertThat(cells.get(1).select("code.md-latex-inline").eachText()).containsExactly("$P(``A|B)$");
-        assertThat(cells.get(2).select("code").eachText()).containsExactly("C | D | E");
+        assertThat(cells.eachText()).containsExactly("echo text | $PAGER", "$x$");
+        assertThat(cells.get(0).select("code").eachText()).containsExactly("echo text | $PAGER");
+        assertThat(cells.get(1).select("code.md-latex-inline").eachText()).containsExactly("$x$");
     }
 
     @Test

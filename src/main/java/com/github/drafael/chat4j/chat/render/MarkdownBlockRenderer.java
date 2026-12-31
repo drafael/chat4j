@@ -300,14 +300,12 @@ final class MarkdownBlockRenderer {
         InlineCodeSpan nextCodeSpan = null;
         int nextCodeCandidate = 0;
         int inlineCodeEnd = 0;
-        int dollarMathDelimiterLength = 0;
-        int mathBraceDepth = 0;
         for (int index = 0; index < line.length(); index++) {
             char current = line.charAt(index);
             boolean inInlineCode = index < inlineCodeEnd;
             if (current == '\\' && index + 1 < line.length()) {
                 char next = line.charAt(index + 1);
-                if (next == '|' && dollarMathDelimiterLength == 0) {
+                if (next == '|') {
                     cell.append(next);
                     index++;
                     continue;
@@ -317,7 +315,7 @@ final class MarkdownBlockRenderer {
                 index++;
                 continue;
             }
-            if (current == '`' && !inInlineCode && dollarMathDelimiterLength == 0
+            if (current == '`' && !inInlineCode
                     && index >= nextCodeCandidate && (index == 0 || line.charAt(index - 1) != '`')) {
                 // A cached opener can be skipped by an escape or by math.
                 if (nextCodeSpan == null || index > nextCodeCandidate) {
@@ -325,31 +323,19 @@ final class MarkdownBlockRenderer {
                     nextCodeCandidate = nextCodeSpan == null ? line.length() : nextCodeSpan.start();
                 }
                 if (nextCodeSpan != null && index == nextCodeCandidate) {
-                    inlineCodeEnd = nextCodeSpan.end();
+                    if (!closesInsideTableMath(line, nextCodeSpan)) {
+                        inlineCodeEnd = nextCodeSpan.end();
+                    }
                     nextCodeSpan = null;
                 }
             }
             if (!inInlineCode && current == '$') {
-                int delimiterLength = dollarDelimiterLength(line, index, dollarMathDelimiterLength, mathBraceDepth);
-                if (delimiterLength > 0) {
-                    cell.append(current);
-                    if (delimiterLength == 2) {
-                        cell.append(line.charAt(index + 1));
-                        index++;
-                    }
-                    dollarMathDelimiterLength = dollarMathDelimiterLength == 0 ? delimiterLength : 0;
-                    mathBraceDepth = 0;
+                int end = dollarMathEnd(line, index);
+                if (end >= 0) {
+                    cell.append(line, index, end);
+                    index = end - 1;
                     continue;
                 }
-            }
-            if (dollarMathDelimiterLength > 0) {
-                if (current == '{') {
-                    mathBraceDepth++;
-                } else if (current == '}') {
-                    mathBraceDepth = Math.max(0, mathBraceDepth - 1);
-                }
-                cell.append(current);
-                continue;
             }
             if (current == '|' && !inInlineCode) {
                 cells.add(cell.toString());
@@ -362,34 +348,53 @@ final class MarkdownBlockRenderer {
         return cells;
     }
 
-    private static int dollarDelimiterLength(String text, int index, int activeDelimiterLength, int braceDepth) {
-        if (isEscaped(text, index)) {
-            return 0;
+    private static boolean closesInsideTableMath(String line, InlineCodeSpan span) {
+        // Prefer a complete code cell: a literal dollar in code can pair with the next cell's math.
+        int after = span.end();
+        while (after < line.length() && Character.isWhitespace(line.charAt(after))) {
+            after++;
         }
-        if (activeDelimiterLength > 0) {
-            if (braceDepth > 0) {
-                return 0;
+        if (after == line.length() || line.charAt(after) == '|') {
+            return false;
+        }
+
+        // A stray opener must not claim backticks inside a formula in a later cell.
+        boolean crossedSeparator = false;
+        for (int index = span.contentStart(); index < span.contentEnd(); index++) {
+            char current = line.charAt(index);
+            if (current == '\\') {
+                index++;
+            } else if (current == '|') {
+                crossedSeparator = true;
+            } else if (crossedSeparator && current == '$') {
+                int end = dollarMathEnd(line, index);
+                if (end > span.contentEnd()) {
+                    return true;
+                }
+                if (end >= 0) {
+                    index = end - 1;
+                }
             }
-            if (activeDelimiterLength == 2 && index + 1 < text.length() && text.charAt(index + 1) == '$') {
-                return 2;
-            }
-            return activeDelimiterLength == 1 && (index + 1 >= text.length() || text.charAt(index + 1) != '$') ? 1 : 0;
         }
-        if (index + 1 < text.length() && text.charAt(index + 1) == '$') {
-            return findDollarMathClose(text, index + 2, true) >= 0 ? 2 : 0;
+        return false;
+    }
+
+    private static int dollarMathEnd(String text, int index) {
+        if (isEscaped(text, index) || index + 1 >= text.length()) {
+            return -1;
         }
-        if (index + 1 >= text.length() || text.charAt(index + 1) == '.' || text.charAt(index + 1) == ',') {
-            return 0;
+        char next = text.charAt(index + 1);
+        if (next == '.' || next == ',') {
+            return -1;
         }
-        int close = findDollarMathClose(text, index + 1, false);
-        if (close < 0) {
-            return 0;
+        boolean display = next == '$';
+        int length = display ? 2 : 1;
+        int close = findDollarMathClose(text, index + length, display);
+        if (close < 0 || (Character.isDigit(next)
+                && !MarkdownMathHeuristics.isNumericLeadingMathContent(text.substring(index + 1, close)))) {
+            return -1;
         }
-        if (Character.isDigit(text.charAt(index + 1))
-                && !MarkdownMathHeuristics.isNumericLeadingMathContent(text.substring(index + 1, close))) {
-            return 0;
-        }
-        return 1;
+        return close + length;
     }
 
     private static int findDollarMathClose(String text, int start, boolean display) {
