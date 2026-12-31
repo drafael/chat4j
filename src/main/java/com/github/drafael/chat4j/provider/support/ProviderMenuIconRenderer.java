@@ -46,7 +46,10 @@ public final class ProviderMenuIconRenderer {
     public static Icon resolve(String providerName, int size, Color tintColor, @NonNull Class<?> resourceAnchor) {
         Validate.isTrue(size > 0, "size must be positive, got: %d", size);
 
-        String iconPath = PROVIDER_ICON_PATHS.get(providerName);
+        return resolveResource(PROVIDER_ICON_PATHS.get(providerName), size, tintColor, resourceAnchor);
+    }
+
+    static Icon resolveResource(String iconPath, int size, Color tintColor, Class<?> resourceAnchor) {
         if (StringUtils.isBlank(iconPath)) {
             return null;
         }

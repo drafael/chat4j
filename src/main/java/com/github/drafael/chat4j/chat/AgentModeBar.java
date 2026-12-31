@@ -105,6 +105,7 @@ final class AgentModeBar extends JPanel {
         add(toggle);
         picker.putClientProperty("JButton.buttonType", "borderless");
         picker.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        picker.setRequestFocusEnabled(false);
         picker.setHorizontalAlignment(SwingConstants.LEADING);
         picker.setMargin(new Insets(0, 7, 0, 7));
         picker.setIconTextGap(6);
@@ -202,12 +203,21 @@ final class AgentModeBar extends JPanel {
         agentsMenu.setVisible(agentic());
         agentsMenu.removeAll();
         if (agentic()) {
-            installations.forEach(item -> agentsMenu.add(agentOption(item)));
+            installations.forEach(item -> agentsMenu.add(agentOption(item, true)));
         }
     }
 
-    private JMenuItem agentOption(AgentInstallation item) {
-        var option = new JRadioButtonMenuItem(item.displayName(), AgentIcons.forAgent(item.id()), item.id().equals(agentId));
+    private JMenuItem agentOption(AgentInstallation item, boolean menuBar) {
+        boolean selected = item.id().equals(agentId);
+        JMenuItem option;
+        if (menuBar) {
+            option = new JRadioButtonMenuItem(item.displayName(), selected);
+            option.setIcon(AgentIcons.forMenuBar(item.id(), option));
+        } else {
+            // FlatLaf paints a square behind a selected radio item's custom icon.
+            String label = selected ? item.displayName() + "  ✓" : item.displayName();
+            option = new JMenuItem(label, AgentIcons.forAgent(item.id()));
+        }
         option.setToolTipText(item.executable().toString());
         option.addActionListener(e -> select(item.id(), workspace));
         return option;
@@ -215,7 +225,7 @@ final class AgentModeBar extends JPanel {
 
     private void showAgents() {
         var menu = new JPopupMenu();
-        installations.forEach(item -> menu.add(agentOption(item)));
+        installations.forEach(item -> menu.add(agentOption(item, false)));
         menu.show(picker, 0, picker.getHeight());
     }
 

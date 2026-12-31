@@ -29,6 +29,15 @@ public class ProviderMenuIconResolver implements ProviderMenuAvailabilityApplier
         );
     }
 
+    public Icon resolveMenuItemIcon(String iconPath, JMenuItem item) {
+        return ProviderMenuIconRenderer.resolveResource(
+                iconPath,
+                PROVIDER_MODEL_ICON_SIZE,
+                providerMenuIconTintResolver.resolve(item, item.isEnabled()),
+                resourceAnchor
+        );
+    }
+
     @Override
     public Icon resolveHeaderIcon(String providerName, JMenuItem item, boolean enabled) {
         return ProviderMenuIconRenderer.resolve(

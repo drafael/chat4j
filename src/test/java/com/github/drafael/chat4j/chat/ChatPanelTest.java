@@ -70,6 +70,8 @@ import com.github.drafael.chat4j.provider.support.CopilotAuthResolver;
 import com.github.drafael.chat4j.provider.support.CopilotModelMetadataStore;
 import com.github.drafael.chat4j.provider.support.CredentialResolver;
 import com.github.drafael.chat4j.provider.support.NativeWebSearchOutcome;
+import com.github.drafael.chat4j.provider.support.ProviderMenuIconResolver;
+import com.github.drafael.chat4j.provider.support.ProviderMenuIconTintResolver;
 import com.github.drafael.chat4j.stt.SpeechToTextService;
 import com.github.drafael.chat4j.tts.audio.AudioPlaybackService;
 import com.github.drafael.chat4j.tts.audio.TextToSpeechAudio;
@@ -3878,18 +3880,34 @@ class ChatPanelTest {
             assertThat(agents.isVisible()).isFalse();
             assertThat(models.isVisible()).isTrue();
 
-            subject.toggleMode();
-            assertThat(models.isVisible()).isFalse();
-            assertThat(agents.isVisible()).isTrue();
-            assertThat(agents.getItemCount()).isEqualTo(2);
-            assertThat(agents.getItem(0).isSelected()).isTrue();
-            assertThat(agents.getItem(1).getIcon()).isSameAs(AgentIcons.forAgent("codex"));
+            String property = "apple.laf.useScreenMenuBar";
+            String previous = System.setProperty(property, "true");
+            try {
+                subject.toggleMode();
+                assertThat(models.isVisible()).isFalse();
+                assertThat(agents.isVisible()).isTrue();
+                assertThat(agents.getItemCount()).isEqualTo(2);
+                assertThat(agents.getItem(0).isSelected()).isTrue();
+                var option = (JRadioButtonMenuItem) agents.getItem(1);
+                var modelIcons = new ProviderMenuIconResolver(new ProviderMenuIconTintResolver(), ChatPanelTest.class);
+                assertThat(option.getIcon()).isInstanceOf(ImageIcon.class)
+                        .isSameAs(modelIcons.resolveModelIcon("OpenAI Codex", option, true))
+                        .isNotSameAs(AgentIcons.forAgent("codex"));
+            } finally {
+                if (previous == null) {
+                    System.clearProperty(property);
+                } else {
+                    System.setProperty(property, previous);
+                }
+            }
             agents.getItem(1).doClick(0);
             assertThat(agents.getItem(1).isSelected()).isTrue();
             assertThat(agents.getItem(0).isSelected()).isFalse();
             var picker = findComponents(selector, JButton.class).stream()
                     .filter(button -> "Codex ▾".equals(button.getText())).findFirst().orElseThrow();
             assertThat(picker.getHorizontalAlignment()).isEqualTo(SwingConstants.LEADING);
+            assertThat(picker.isRequestFocusEnabled()).isFalse();
+            assertThat(picker.isFocusable()).isTrue();
 
             subject.setConversationLoading(true);
             assertThat(agents.isEnabled()).isFalse();
