@@ -1,7 +1,6 @@
 package com.github.drafael.chat4j.tts.audio;
 
 import javazoom.jl.player.Player;
-import org.apache.commons.lang3.StringUtils;
 
 import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
@@ -9,7 +8,6 @@ import javax.sound.sampled.Clip;
 import javax.sound.sampled.LineEvent;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.BooleanSupplier;
@@ -48,7 +46,7 @@ public class JavaSoundAudioPlaybackService implements AudioPlaybackService {
         }
         close(previous);
 
-        if (isMp3(audio)) {
+        if ("mp3".equalsIgnoreCase(audio.format())) {
             playMp3(audio, generation, isCancelled);
             return;
         }
@@ -267,11 +265,5 @@ public class JavaSoundAudioPlaybackService implements AudioPlaybackService {
         bytes[offset + 1] = (byte) ((value >>> 8) & 0xFF);
         bytes[offset + 2] = (byte) ((value >>> 16) & 0xFF);
         bytes[offset + 3] = (byte) ((value >>> 24) & 0xFF);
-    }
-
-    private static boolean isMp3(TextToSpeechAudio audio) {
-        String format = StringUtils.defaultString(audio.format()).toLowerCase(Locale.ROOT);
-        String contentType = StringUtils.defaultString(audio.contentType()).toLowerCase(Locale.ROOT);
-        return format.contains("mp3") || contentType.contains("mpeg") || contentType.contains("mp3");
     }
 }

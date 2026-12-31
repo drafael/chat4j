@@ -16,6 +16,36 @@ class TextToSpeechAudioTest {
     }
 
     @Test
+    @DisplayName("Known audio aliases override fallback regardless of case, whitespace, or parameters")
+    void constructor_knownMediaType_usesCanonicalFormat() {
+        for (String alias : new String[]{"MPEG", "MP3", "X-MPEG", "X-MP3"}) {
+            var subject = new TextToSpeechAudio(null, " AuDiO/" + alias + " ; codec=wav", " AIFF ");
+
+            assertThat(subject.format()).as("audio/%s", alias).isEqualTo("mp3");
+        }
+        for (String alias : new String[]{"WAV", "WAVE", "X-WAV", "VND.WAVE"}) {
+            var subject = new TextToSpeechAudio(null, " AuDiO/" + alias + " ; codec=mp3", " MP3 ");
+
+            assertThat(subject.format()).as("audio/%s", alias).isEqualTo("wav");
+        }
+    }
+
+    @Test
+    @DisplayName("Unknown media types keep the trimmed fallback, original content type, and defensive copies")
+    void constructor_unknownMediaType_preservesFallbackAndMetadata() {
+        byte[] bytes = {1, 2, 3};
+        String contentType = " audio/x-waveform ; name=sample.mp3 ";
+        var subject = new TextToSpeechAudio(bytes, contentType, " AIFF ");
+
+        bytes[0] = 4;
+        subject.bytes()[1] = 5;
+
+        assertThat(subject.format()).isEqualTo("AIFF");
+        assertThat(subject.contentType()).isEqualTo(contentType);
+        assertThat(subject.bytes()).containsExactly(1, 2, 3);
+    }
+
+    @Test
     @DisplayName("Groq WAV responses with unknown chunk sizes are normalized for Java Sound")
     void normalizedWavBytes_unknownRiffAndDataSizes_writesConcreteSizes() {
         byte[] wav = new byte[]{

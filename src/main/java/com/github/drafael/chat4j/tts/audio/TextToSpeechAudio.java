@@ -2,6 +2,8 @@ package com.github.drafael.chat4j.tts.audio;
 
 import org.apache.commons.lang3.StringUtils;
 
+import java.util.Locale;
+
 public record TextToSpeechAudio(byte[] bytes, String contentType, String format) {
 
     public TextToSpeechAudio {
@@ -22,13 +24,12 @@ public record TextToSpeechAudio(byte[] bytes, String contentType, String format)
     }
 
     private static String formatFromContentType(String contentType) {
-        String normalized = StringUtils.defaultString(contentType).toLowerCase();
-        if (normalized.contains("mpeg") || normalized.contains("mp3")) {
-            return "mp3";
-        }
-        if (normalized.contains("wav") || normalized.contains("wave")) {
-            return "wav";
-        }
-        return "";
+        int separator = contentType.indexOf(';');
+        String mediaType = separator < 0 ? contentType : contentType.substring(0, separator);
+        return switch (mediaType.trim().toLowerCase(Locale.ROOT)) {
+            case "audio/mpeg", "audio/mp3", "audio/x-mpeg", "audio/x-mp3" -> "mp3";
+            case "audio/wav", "audio/wave", "audio/x-wav", "audio/vnd.wave" -> "wav";
+            default -> "";
+        };
     }
 }
