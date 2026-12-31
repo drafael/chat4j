@@ -4,7 +4,9 @@ import com.formdev.flatlaf.util.SystemFileChooser;
 import com.github.drafael.chat4j.chat.agent.external.AgentDiscovery;
 import com.github.drafael.chat4j.chat.agent.external.AgentInstallation;
 import com.github.drafael.chat4j.chat.composer.InputBar;
+import com.github.drafael.chat4j.chat.ui.AgentIcons;
 import com.github.drafael.chat4j.persistence.conversation.ConversationRepository.ConversationRecord;
+import com.github.drafael.chat4j.util.TitleBarUiSupport;
 import java.awt.CardLayout;
 import java.awt.FlowLayout;
 import java.nio.file.Files;
@@ -16,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import javax.swing.ButtonGroup;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -35,8 +38,9 @@ final class AgentModeBar extends JPanel {
     private final BooleanSupplier hasConversation;
     private final Runnable changed;
     private final Supplier<List<AgentInstallation>> discovery;
-    private final JToggleButton chat = new JToggleButton("Chat");
-    private final JToggleButton agent = new JToggleButton("Agentic");
+    private final JPanel toggle = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+    private final JToggleButton chat = new JToggleButton();
+    private final JToggleButton agent = new JToggleButton();
     private final JButton picker = new JButton();
     private final JButton refresh = new JButton("Refresh");
     private final JLabel status = new JLabel();
@@ -71,6 +75,10 @@ final class AgentModeBar extends JPanel {
         this.changed = changed;
         this.discovery = discovery;
         setOpaque(false);
+        Icon chatIcon = TitleBarUiSupport.loadIcon(AgentModeBar.class, "/icons/chat/messages-square.svg");
+        Icon agentIcon = TitleBarUiSupport.loadIcon(AgentModeBar.class, "/icons/input/agent.svg");
+        TitleBarUiSupport.configureToggle(chat, "first", "Chat", chatIcon, "Chat");
+        TitleBarUiSupport.configureToggle(agent, "last", "Agentic", agentIcon, "Agentic");
         var modes = new ButtonGroup();
         modes.add(chat);
         modes.add(agent);
@@ -78,8 +86,11 @@ final class AgentModeBar extends JPanel {
         agent.addActionListener(e -> enterAgentic());
         picker.addActionListener(e -> showAgents());
         refresh.addActionListener(e -> discover());
-        add(chat);
-        add(agent);
+        toggle.setOpaque(false);
+        toggle.add(chat);
+        toggle.add(agent);
+        add(toggle);
+        picker.setIconTextGap(6);
         selectors.setOpaque(false);
         selectors.add(modelPicker, "chat");
         selectors.add(picker, "agent");
@@ -143,7 +154,7 @@ final class AgentModeBar extends JPanel {
     private void showAgents() {
         var menu = new JPopupMenu();
         for (AgentInstallation item : installations) {
-            var option = new JMenuItem(item.displayName());
+            var option = new JMenuItem(item.displayName(), AgentIcons.forAgent(item.id()));
             option.setToolTipText(item.executable().toString());
             option.addActionListener(e -> select(item.id(), workspace));
             menu.add(option);
@@ -243,12 +254,12 @@ final class AgentModeBar extends JPanel {
 
     private void render() {
         AgentInstallation selected = selected();
-        chat.setVisible(available());
-        agent.setVisible(available());
+        toggle.setVisible(available());
         chat.setSelected(!agentic());
         agent.setSelected(agentic());
         layout.show(selectors, agentic() ? "agent" : "chat");
         picker.setText(legacy ? "Legacy Agent" : selected == null ? "Agent unavailable" : selected.displayName() + " ▾");
+        picker.setIcon(agentId == null ? null : AgentIcons.forAgent(agentId));
         picker.setToolTipText(selected == null ? null : selected.executable().toString());
         refresh.setVisible(agentic() && !legacy && (selected == null || workspaceMissing));
         status.setVisible(agentic() && (legacy || selected == null || workspaceMissing || "pi".equals(agentId)));

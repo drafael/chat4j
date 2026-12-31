@@ -10,9 +10,14 @@ public record ConversationItem(
     String model,
     boolean isFavorite,
     LocalDateTime updatedAt,
-    boolean agentic
+    String agentId,
+    String workspaceName
 ) {
     public ConversationItem(UUID id, String title, String provider, String model, boolean isFavorite, LocalDateTime updatedAt) {
-        this(id, title, provider, model, isFavorite, updatedAt, false);
+        this(id, title, provider, model, isFavorite, updatedAt, null, null);
+    }
+
+    String displayTitle() {
+        return workspaceName == null ? title : workspaceName + " · " + title;
     }
 }

@@ -88,6 +88,7 @@ import com.github.drafael.chat4j.stt.SpeechToTextService;
 import com.github.drafael.chat4j.tts.TextToSpeechService;
 import com.github.drafael.chat4j.util.Fonts;
 import com.github.drafael.chat4j.util.PopupMenuSupport;
+import com.github.drafael.chat4j.util.TitleBarUiSupport;
 import java.awt.*;
 import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.StringSelection;
@@ -741,18 +742,18 @@ public class ChatPanel extends JPanel {
         group.add(previewToggle);
         group.add(markdownToggle);
 
-        configureRenderToggleButton(
+        TitleBarUiSupport.configureToggle(
                 previewToggle,
                 "first",
                 "Preview rendered markdown",
-                "/icons/chat/render-preview.svg",
+                loadRenderModeIcon("/icons/chat/render-preview.svg"),
                 RenderMode.PREVIEW.displayName()
         );
-        configureRenderToggleButton(
+        TitleBarUiSupport.configureToggle(
                 markdownToggle,
                 "last",
                 "Show raw markdown",
-                "/icons/chat/markdown-mark.svg",
+                loadRenderModeIcon("/icons/chat/markdown-mark.svg"),
                 RenderMode.MARKDOWN.displayName()
         );
 
@@ -773,25 +774,6 @@ public class ChatPanel extends JPanel {
         panel.add(markdownToggle);
         updateRenderModeToggleSelection();
         return panel;
-    }
-
-    private void configureRenderToggleButton(
-            JToggleButton button,
-            String segmentPosition,
-            String tooltip,
-            String iconPath,
-            String accessibleName
-    ) {
-        button.putClientProperty("JButton.buttonType", "segmented");
-        button.putClientProperty("JButton.segmentPosition", segmentPosition);
-        button.setFocusable(false);
-        button.setToolTipText(tooltip);
-        button.getAccessibleContext().setAccessibleName(accessibleName);
-        button.setIcon(loadRenderModeIcon(iconPath));
-        button.setMargin(new Insets(2, 8, 2, 8));
-        Fonts.apply(button, Font.PLAIN, Fonts.SIZE_SMALL);
-        button.setPreferredSize(new Dimension(42, 22));
-        button.setMinimumSize(new Dimension(42, 22));
     }
 
     private Icon loadRenderModeIcon(String iconPath) {

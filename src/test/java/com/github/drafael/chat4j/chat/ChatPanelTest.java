@@ -14,6 +14,8 @@ import com.github.drafael.chat4j.chat.render.RenderMode;
 import com.github.drafael.chat4j.chat.ui.ActivityBubble;
 import com.github.drafael.chat4j.chat.agent.AgentOrchestrator;
 import com.github.drafael.chat4j.chat.agent.external.AcpScript;
+import com.github.drafael.chat4j.chat.agent.external.AgentInstallation;
+import com.github.drafael.chat4j.chat.ui.AgentIcons;
 import com.github.drafael.chat4j.chat.agent.AgentToolActivity;
 import com.github.drafael.chat4j.chat.message.ChatMessageViewFactory;
 import com.github.drafael.chat4j.chat.message.MessageBubble;
@@ -3820,6 +3822,34 @@ class ChatPanelTest {
                     .extracting(AgentToolActivityMeta::status)
                     .containsExactly("SUCCEEDED", "SUCCEEDED");
             return null;
+        });
+    }
+
+    @Test
+    @DisplayName("Mode buttons use labeled icons and the picker identifies the selected agent")
+    void installAgentSelector_discoveredAgents_showsAccessibleModeAndAgentIcons() throws Exception {
+        var repository = mock(ConversationRepository.class);
+        var installation = new AgentInstallation("opencode", "OpenCode", tempDir.resolve("opencode"), List.of("acp"));
+        var selector = callOnEdt(() -> subject.installAgentSelector(repository, () -> false, () -> List.of(installation)));
+        awaitCondition(5, TimeUnit.SECONDS, () -> callOnEdt(subject::canToggleMode));
+
+        runOnEdt(() -> {
+            var buttons = findComponents(selector, JToggleButton.class);
+            assertThat(buttons).extracting(button -> button.getAccessibleContext().getAccessibleName())
+                    .containsExactly("Chat", "Agentic");
+            assertThat(buttons).allSatisfy(button -> {
+                assertThat(button.getText()).isNullOrEmpty();
+                assertThat(button.getIcon()).isNotNull();
+                assertThat(button.getToolTipText()).isEqualTo(button.getAccessibleContext().getAccessibleName());
+            });
+            buttons.getLast().doClick(0);
+            var picker = findComponents(selector, JButton.class).stream()
+                    .filter(button -> "OpenCode ▾".equals(button.getText()))
+                    .findFirst().orElseThrow();
+            assertThat(picker.getIcon()).isNotNull().isSameAs(AgentIcons.forAgent("opencode"));
+            var icons = List.of("opencode", "pi", "copilot", "codex", "gemini", "claude").stream()
+                    .map(AgentIcons::forAgent).toList();
+            assertThat(icons).doesNotContainNull().doesNotHaveDuplicates();
         });
     }
 
