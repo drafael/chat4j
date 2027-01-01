@@ -17,6 +17,7 @@ import com.github.drafael.chat4j.chat.agent.external.AcpScript;
 import com.github.drafael.chat4j.chat.agent.external.AgentInstallation;
 import com.github.drafael.chat4j.chat.ui.AgentIcons;
 import com.github.drafael.chat4j.chat.agent.AgentToolActivity;
+import com.github.drafael.chat4j.chat.message.ChatMessageView;
 import com.github.drafael.chat4j.chat.message.ChatMessageViewFactory;
 import com.github.drafael.chat4j.chat.message.MessageBubble;
 import com.github.drafael.chat4j.chat.model.ModelSelectorPopup;
@@ -5444,6 +5445,134 @@ class ChatPanelTest {
 
         runOnEdt(() -> remove.invoke(subject, conversationId, entry.messageId()));
         assertThat(callOnEdt(subject::canExportPdf)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    void collectBubbles_keepsDepthFirstOrderAndFirstEqualView(boolean propertyFirst) throws Exception {
+        runOnEdt(() -> {
+            JPanel messagesPanel = (JPanel) readField(subject, "messagesPanel");
+            JPanel root = new JPanel();
+            JPanel branch = new JPanel();
+            AtomicInteger calls = new AtomicInteger();
+            var first = new CollectBubblesView(1, 7, calls);
+            var equal = new CollectBubblesView(1, 7, calls);
+            var middle = new CollectBubblesView(2, 2, calls);
+            var last = new CollectBubblesView(3, 7, calls);
+            var hidden = new CollectBubblesView(4, 4, calls);
+            var activity = new ActivityBubble();
+            try {
+                JPanel firstComponent = propertyFirst ? collectBubblesWrapper(first) : first;
+                JPanel duplicateComponent = propertyFirst ? equal : collectBubblesWrapper(equal);
+                firstComponent.add(collectBubblesWrapper(hidden));
+                duplicateComponent.add(collectBubblesWrapper(hidden));
+                branch.add(firstComponent);
+                branch.add(middle);
+                root.add(branch);
+                root.add(duplicateComponent);
+                root.add(collectBubblesWrapper(first));
+                activity.putClientProperty("chat4j.messageView", hidden);
+                JPanel activityChild = new JPanel();
+                activityChild.add(collectBubblesWrapper(hidden));
+                activity.add(activityChild);
+                root.add(activity);
+                root.add(last);
+                messagesPanel.add(root);
+
+                List<ChatMessageView> initial = invokeCollectBubbles();
+                assertThat(initial).satisfiesExactly(
+                        view -> assertThat(view).isSameAs(first),
+                        view -> assertThat(view).isSameAs(middle),
+                        view -> assertThat(view).isSameAs(last));
+
+                branch.remove(0);
+                List<ChatMessageView> updated = invokeCollectBubbles();
+                assertThat(updated).isNotSameAs(initial).satisfiesExactly(
+                        view -> assertThat(view).isSameAs(middle),
+                        view -> assertThat(view).isSameAs(equal),
+                        view -> assertThat(view).isSameAs(last));
+                assertThat(initial.getFirst()).isSameAs(first);
+            } finally {
+                messagesPanel.remove(root);
+                activity.dispose();
+                List.of(first, equal, middle, last, hidden).forEach(MessageBubble::dispose);
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"64, 1", "64, 3"})
+    void collectBubbles_boundsMembershipWork(int uniqueViews, int referencesPerView) throws Exception {
+        runOnEdt(() -> {
+            JPanel messagesPanel = (JPanel) readField(subject, "messagesPanel");
+            JPanel root = new JPanel();
+            AtomicInteger calls = new AtomicInteger();
+            List<CollectBubblesView> views = new ArrayList<>();
+            try {
+                for (int i = 0; i < uniqueViews; i++) {
+                    views.add(new CollectBubblesView(i, i, calls));
+                }
+                for (int i = 0; i < referencesPerView; i++) {
+                    for (CollectBubblesView view : views) {
+                        root.add(collectBubblesWrapper(view));
+                    }
+                }
+                messagesPanel.add(root);
+
+                calls.set(0);
+                List<ChatMessageView> collected = invokeCollectBubbles();
+                int membershipCalls = calls.get();
+
+                assertThat(collected).hasSize(uniqueViews);
+                assertThat(membershipCalls).as("combined equals and hashCode calls")
+                        .isLessThanOrEqualTo(4 * uniqueViews * referencesPerView);
+            } finally {
+                messagesPanel.remove(root);
+                views.forEach(MessageBubble::dispose);
+            }
+        });
+    }
+
+    private static JPanel collectBubblesWrapper(ChatMessageView view) {
+        JPanel wrapper = new JPanel();
+        wrapper.putClientProperty("chat4j.messageView", view);
+        return wrapper;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<ChatMessageView> invokeCollectBubbles() throws Exception {
+        Method method = ChatPanel.class.getDeclaredMethod("collectBubbles");
+        method.setAccessible(true);
+        return (List<ChatMessageView>) method.invoke(subject);
+    }
+
+    private static final class CollectBubblesView extends MessageBubble {
+        private final int key;
+        private final int hash;
+        private final AtomicInteger calls;
+
+        private CollectBubblesView(int key, int hash, AtomicInteger calls) {
+            super(Role.USER);
+            this.key = key;
+            this.hash = hash;
+            this.calls = calls;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (calls != null) {
+                calls.incrementAndGet();
+            }
+            return this == other || other instanceof CollectBubblesView view && key == view.key;
+        }
+
+        @Override
+        public int hashCode() {
+            if (calls != null) {
+                calls.incrementAndGet();
+            }
+            return hash;
+        }
     }
 
     @Test
