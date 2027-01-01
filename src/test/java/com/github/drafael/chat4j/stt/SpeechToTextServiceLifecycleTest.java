@@ -221,6 +221,7 @@ class SpeechToTextServiceLifecycleTest {
                     .doesNotContain("stt-secret-1", "stt-secret-2");
             assertThat(callbacks.errors).contains("provider runtime missing [REDACTED]");
             assertThat(callbacks.errors).allMatch(message -> !message.contains("stt-secret-1") && !message.contains("stt-secret-2"));
+            awaitCondition(() -> Files.notExists(audioPath));
             assertThat(audioPath).doesNotExist();
         } finally {
             subject.disposeAsync().get(2, TimeUnit.SECONDS);
