@@ -30,6 +30,8 @@ final class StreamingSession {
     final AtomicReference<Exception> requestCloseFailure = new AtomicReference<>();
     final StringBuilder response = new StringBuilder();
     final List<ContentPart> responseParts = synchronizedList(new ArrayList<>());
+    // The open text run follows responseParts and is guarded by the same lock.
+    private StringBuilder responseTextRun;
     final List<CitationRef> responseCitations = synchronizedList(new ArrayList<>());
     final StringBuilder thinking = new StringBuilder();
     final Object webSearchSourceLock = new Object();
@@ -48,6 +50,39 @@ final class StreamingSession {
         this.sessionId = sessionId;
         this.conversationId = conversationId;
         this.provider = provider;
+    }
+
+    void appendResponseText(String text) {
+        if (responseTextRun == null) {
+            responseTextRun = new StringBuilder(text.length());
+            if (!responseParts.isEmpty() && responseParts.getLast() instanceof
+                    com.github.drafael.chat4j.provider.api.content.TextPart previous) {
+                responseTextRun.append(previous.text());
+                responseParts.removeLast();
+            }
+        }
+        responseTextRun.append(text);
+    }
+
+    void addResponsePart(ContentPart part) {
+        if (responseTextRun != null) {
+            responseParts.add(new com.github.drafael.chat4j.provider.api.content.TextPart(responseTextRun.toString()));
+            responseTextRun = null;
+        }
+        responseParts.add(part);
+    }
+
+    void copyResponsePartsTo(List<ContentPart> parts) {
+        parts.addAll(responseParts);
+        // Snapshot without closing the run so subsequent tokens can still append in place.
+        if (responseTextRun != null) {
+            parts.add(new com.github.drafael.chat4j.provider.api.content.TextPart(responseTextRun.toString()));
+        }
+    }
+
+    void clearResponseParts() {
+        responseParts.clear();
+        responseTextRun = null;
     }
 
     boolean isLive() {

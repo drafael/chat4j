@@ -2281,7 +2281,7 @@ public class ChatPanel extends JPanel {
                     .map(this::attachmentRef)
                     .filter(Objects::nonNull)
                     .toList();
-            session.responseParts.clear();
+            session.clearResponseParts();
         }
         discardAttachmentRefs(attachments);
     }
@@ -6688,7 +6688,7 @@ public class ChatPanel extends JPanel {
             rejected = !canAcceptStreamingCallback(session);
             if (!rejected) {
                 synchronized (session.responseParts) {
-                    session.responseParts.add(part);
+                    session.addResponsePart(part);
                 }
             }
         }
@@ -6804,11 +6804,7 @@ public class ChatPanel extends JPanel {
             session.response.append(text);
         }
         synchronized (session.responseParts) {
-            if (!session.responseParts.isEmpty() && session.responseParts.getLast() instanceof TextPart textPart) {
-                session.responseParts.set(session.responseParts.size() - 1, new TextPart("%s%s".formatted(textPart.text(), text)));
-                return;
-            }
-            session.responseParts.add(new TextPart(text));
+            session.appendResponseText(text);
         }
     }
 
@@ -6830,7 +6826,7 @@ public class ChatPanel extends JPanel {
     private List<ContentPart> assistantResponseParts(StreamingSession session, String assistantText) {
         List<ContentPart> parts = new ArrayList<>();
         synchronized (session.responseParts) {
-            parts.addAll(session.responseParts);
+            session.copyResponsePartsTo(parts);
         }
         if (parts.isEmpty() && StringUtils.isNotEmpty(assistantText)) {
             parts.add(new TextPart(assistantText));
