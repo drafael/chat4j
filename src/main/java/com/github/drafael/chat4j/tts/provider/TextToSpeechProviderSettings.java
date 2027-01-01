@@ -8,6 +8,13 @@ public interface TextToSpeechProviderSettings {
 
     TextToSpeechCatalogItem selectedVoice(TextToSpeechCatalogItem fallback);
 
+    default ModelAndVoice selectedModelAndVoice(TextToSpeechCatalogItem defaultModel, TextToSpeechCatalogItem defaultVoice) {
+        return new ModelAndVoice(selectedModel(defaultModel), selectedVoice(defaultVoice));
+    }
+
+    record ModelAndVoice(TextToSpeechCatalogItem model, TextToSpeechCatalogItem voice) {
+    }
+
     void saveModel(TextToSpeechCatalogItem model);
 
     void clearModel();

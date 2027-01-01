@@ -2,6 +2,9 @@ package com.github.drafael.chat4j.tts.provider;
 
 import com.github.drafael.chat4j.persistence.settings.SettingsKeySlugs;
 import com.github.drafael.chat4j.persistence.settings.SettingsRepository;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiFunction;
 import lombok.NonNull;
 
 public abstract class AbstractTextToSpeechProviderSettings implements TextToSpeechProviderSettings {
@@ -23,12 +26,25 @@ public abstract class AbstractTextToSpeechProviderSettings implements TextToSpee
 
     @Override
     public TextToSpeechCatalogItem selectedModel(TextToSpeechCatalogItem fallback) {
-        return selectedItem(modelIdKey(), modelLabelKey(), fallback);
+        return selectedItem(settingsRepo::get, modelIdKey(), modelLabelKey(), fallback);
     }
 
     @Override
     public TextToSpeechCatalogItem selectedVoice(TextToSpeechCatalogItem fallback) {
-        return selectedItem(voiceIdKey(), voiceLabelKey(), fallback);
+        return selectedItem(settingsRepo::get, voiceIdKey(), voiceLabelKey(), fallback);
+    }
+
+    @Override
+    public ModelAndVoice selectedModelAndVoice(TextToSpeechCatalogItem defaultModel, TextToSpeechCatalogItem defaultVoice) {
+        String modelIdKey = modelIdKey();
+        String modelLabelKey = modelLabelKey();
+        String voiceIdKey = voiceIdKey();
+        String voiceLabelKey = voiceLabelKey();
+        Map<String, String> values = settingsRepo.getAll(List.of(modelIdKey, modelLabelKey, voiceIdKey, voiceLabelKey));
+        return new ModelAndVoice(
+                selectedItem(values::getOrDefault, modelIdKey, modelLabelKey, defaultModel),
+                selectedItem(values::getOrDefault, voiceIdKey, voiceLabelKey, defaultVoice)
+        );
     }
 
     @Override
@@ -51,9 +67,11 @@ public abstract class AbstractTextToSpeechProviderSettings implements TextToSpee
         clearItem(voiceIdKey(), voiceLabelKey());
     }
 
-    private TextToSpeechCatalogItem selectedItem(String idKey, String labelKey, TextToSpeechCatalogItem fallback) {
-        String id = settingsRepo.get(idKey, fallback.id());
-        String label = settingsRepo.get(labelKey, fallback.label());
+    private static TextToSpeechCatalogItem selectedItem(
+            BiFunction<String, String, String> readValue, String idKey, String labelKey, TextToSpeechCatalogItem fallback
+    ) {
+        String id = readValue.apply(idKey, fallback.id());
+        String label = readValue.apply(labelKey, fallback.label());
         return new TextToSpeechCatalogItem(id, label, fallback.description());
     }
 
