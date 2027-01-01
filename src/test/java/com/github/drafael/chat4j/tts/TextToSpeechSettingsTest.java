@@ -15,11 +15,20 @@ import java.nio.file.Files;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TextToSpeechSettingsTest {
@@ -125,6 +134,68 @@ class TextToSpeechSettingsTest {
         assertThat(selection.enabled()).isTrue();
         assertThat(selection.available()).isFalse();
         assertThat(selection.providerId()).isEqualTo(SystemTextToSpeechProvider.ID);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "  SyStEm  ")
+    void resolve_selectedSystem_readsProviderAndOneFreshBatch(String savedProvider) throws Exception {
+        var settingsRepo = spy(new SettingsRepository(Files.createTempFile("chat4j-tts-settings", ".properties")));
+        boolean available = savedProvider == null;
+        var subject = new TextToSpeechSettings(settingsRepo, registryWithSystem(available));
+        if (savedProvider != null) {
+            settingsRepo.put(TextToSpeechSettings.PROVIDER_KEY, savedProvider);
+        }
+        settingsRepo.put("chat4j.tts.system.voice.id", "  CustomVoice  ");
+        settingsRepo.put("chat4j.tts.system.voice.label", " ");
+        clearInvocations(settingsRepo);
+
+        TextToSpeechSettings.Selection first = subject.resolve();
+
+        assertThat(first.providerId()).isEqualTo(SystemTextToSpeechProvider.ID);
+        assertThat(first.available()).isEqualTo(available);
+        assertThat(first.model()).isEqualTo(TextToSpeechCatalogItem.of("system", "System TTS"));
+        assertThat(first.voice()).isEqualTo(TextToSpeechCatalogItem.of("CustomVoice", "CustomVoice"));
+        verify(settingsRepo).get(anyString());
+        verify(settingsRepo).getAll(any());
+
+        subject.saveModel(SystemTextToSpeechProvider.ID, TextToSpeechCatalogItem.of("CustomModel", "Custom Model"));
+        subject.clearVoice(SystemTextToSpeechProvider.ID);
+        clearInvocations(settingsRepo);
+
+        TextToSpeechSettings.Selection second = subject.resolve();
+
+        assertThat(second.providerId()).isEqualTo(SystemTextToSpeechProvider.ID);
+        assertThat(second.available()).isEqualTo(available);
+        assertThat(second.model()).isEqualTo(TextToSpeechCatalogItem.of("CustomModel", "Custom Model"));
+        assertThat(second.voice()).isEqualTo(TextToSpeechCatalogItem.of("system-default", "System Default"));
+        verify(settingsRepo).get(anyString());
+        verify(settingsRepo).getAll(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"off", "unknown-provider"})
+    void resolve_offOrUnknown_readsOnlyProvider(String savedProvider) throws Exception {
+        var settingsRepo = spy(new SettingsRepository(Files.createTempFile("chat4j-tts-settings", ".properties")));
+        settingsRepo.put(TextToSpeechSettings.PROVIDER_KEY, savedProvider);
+        clearInvocations(settingsRepo);
+        var subject = new TextToSpeechSettings(settingsRepo, registryWithSystem(true));
+
+        TextToSpeechSettings.Selection selection = subject.resolve();
+
+        assertThat(selection).isEqualTo(TextToSpeechSettings.Selection.off());
+        verify(settingsRepo).get(anyString());
+        verify(settingsRepo, never()).getAll(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"chat4j.tts.system.model.id", "chat4j.tts.system.voice.id"})
+    void resolve_blankStoredId_rejectsSelection(String key) throws Exception {
+        var settingsRepo = new SettingsRepository(Files.createTempFile("chat4j-tts-settings", ".properties"));
+        settingsRepo.put(key, " ");
+        var subject = new TextToSpeechSettings(settingsRepo, registryWithSystem(true));
+
+        assertThatIllegalArgumentException().isThrownBy(subject::resolve).withMessage("id must not be blank");
     }
 
     private static TextToSpeechProviderRegistry registryWithSystem(boolean available) {

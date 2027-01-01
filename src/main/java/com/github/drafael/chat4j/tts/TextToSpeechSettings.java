@@ -4,6 +4,7 @@ import com.github.drafael.chat4j.persistence.settings.SettingsRepository;
 import com.github.drafael.chat4j.tts.provider.TextToSpeechCatalogItem;
 import com.github.drafael.chat4j.tts.provider.TextToSpeechProvider;
 import com.github.drafael.chat4j.tts.provider.TextToSpeechProviderSettings;
+import com.github.drafael.chat4j.tts.provider.TextToSpeechProviderSettings.ModelAndVoice;
 import com.github.drafael.chat4j.tts.provider.TextToSpeechProviderSettingsFactory;
 import com.github.drafael.chat4j.tts.provider.system.SystemTextToSpeechProvider;
 import java.util.Locale;
@@ -33,8 +34,9 @@ public class TextToSpeechSettings {
             return Selection.off();
         }
         TextToSpeechProviderSettings providerSettings = provider(provider.id());
-        TextToSpeechCatalogItem model = provider.normalizeModelSelection(providerSettings.selectedModel(provider.defaultModel()));
-        TextToSpeechCatalogItem voice = provider.normalizeVoiceSelection(providerSettings.selectedVoice(provider.defaultVoice()));
+        ModelAndVoice selections = providerSettings.selectedModelAndVoice(provider.defaultModel(), provider.defaultVoice());
+        TextToSpeechCatalogItem model = provider.normalizeModelSelection(selections.model());
+        TextToSpeechCatalogItem voice = provider.normalizeVoiceSelection(selections.voice());
         return new Selection(provider, model, voice, provider.available());
     }
 
