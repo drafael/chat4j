@@ -6,6 +6,7 @@ import com.github.drafael.chat4j.chat.render.ThinkTagStreamParser;
 import com.github.drafael.chat4j.provider.api.ProviderService;
 import com.github.drafael.chat4j.provider.api.content.CitationRef;
 import com.github.drafael.chat4j.provider.api.content.ContentPart;
+import com.github.drafael.chat4j.provider.api.content.TextPart;
 import com.github.drafael.chat4j.provider.api.content.WebSearchSource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -55,8 +56,7 @@ final class StreamingSession {
     void appendResponseText(String text) {
         if (responseTextRun == null) {
             responseTextRun = new StringBuilder(text.length());
-            if (!responseParts.isEmpty() && responseParts.getLast() instanceof
-                    com.github.drafael.chat4j.provider.api.content.TextPart previous) {
+            if (!responseParts.isEmpty() && responseParts.getLast() instanceof TextPart previous) {
                 responseTextRun.append(previous.text());
                 responseParts.removeLast();
             }
@@ -66,7 +66,7 @@ final class StreamingSession {
 
     void addResponsePart(ContentPart part) {
         if (responseTextRun != null) {
-            responseParts.add(new com.github.drafael.chat4j.provider.api.content.TextPart(responseTextRun.toString()));
+            responseParts.add(new TextPart(responseTextRun.toString()));
             responseTextRun = null;
         }
         responseParts.add(part);
@@ -76,7 +76,7 @@ final class StreamingSession {
         parts.addAll(responseParts);
         // Snapshot without closing the run so subsequent tokens can still append in place.
         if (responseTextRun != null) {
-            parts.add(new com.github.drafael.chat4j.provider.api.content.TextPart(responseTextRun.toString()));
+            parts.add(new TextPart(responseTextRun.toString()));
         }
     }
 

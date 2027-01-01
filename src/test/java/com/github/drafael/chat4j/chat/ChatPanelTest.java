@@ -92,6 +92,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -833,7 +834,7 @@ class ChatPanelTest {
     }
 
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @ValueSource(booleans = {false, true})
     void streamResponse_snapshotStaysImmutableAsTextContinues(boolean unicode) throws Exception {
         StreamingSession session = new StreamingSession(1L, UUID.randomUUID(), null);
         String first = unicode ? " \t\uD83D" : " \tfirst";
