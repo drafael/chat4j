@@ -59,24 +59,29 @@ public final class WindowStateSettings {
     }
 
     public void save(@NonNull WindowPlacementSnapshot snapshot) {
-
         try {
             Rectangle windowBounds = snapshot.windowBounds();
-            settingsRepo.put(WINDOW_X_KEY, String.valueOf(windowBounds.x));
-            settingsRepo.put(WINDOW_Y_KEY, String.valueOf(windowBounds.y));
-            settingsRepo.put(WINDOW_WIDTH_KEY, String.valueOf(windowBounds.width));
-            settingsRepo.put(WINDOW_HEIGHT_KEY, String.valueOf(windowBounds.height));
-
             Rectangle screenBounds = snapshot.screenBounds();
-            if (screenBounds != null) {
-                settingsRepo.put(WINDOW_SCREEN_X_KEY, String.valueOf(screenBounds.x));
-                settingsRepo.put(WINDOW_SCREEN_Y_KEY, String.valueOf(screenBounds.y));
-                settingsRepo.put(WINDOW_SCREEN_WIDTH_KEY, String.valueOf(screenBounds.width));
-                settingsRepo.put(WINDOW_SCREEN_HEIGHT_KEY, String.valueOf(screenBounds.height));
-                settingsRepo.put(WINDOW_SCREEN_ID_KEY, snapshot.screenId());
-            } else {
-                clearScreenMetadata();
-            }
+            settingsRepo.updateBatch(batch -> {
+                batch.put(WINDOW_X_KEY, String.valueOf(windowBounds.x));
+                batch.put(WINDOW_Y_KEY, String.valueOf(windowBounds.y));
+                batch.put(WINDOW_WIDTH_KEY, String.valueOf(windowBounds.width));
+                batch.put(WINDOW_HEIGHT_KEY, String.valueOf(windowBounds.height));
+
+                if (screenBounds != null) {
+                    batch.put(WINDOW_SCREEN_X_KEY, String.valueOf(screenBounds.x));
+                    batch.put(WINDOW_SCREEN_Y_KEY, String.valueOf(screenBounds.y));
+                    batch.put(WINDOW_SCREEN_WIDTH_KEY, String.valueOf(screenBounds.width));
+                    batch.put(WINDOW_SCREEN_HEIGHT_KEY, String.valueOf(screenBounds.height));
+                    batch.put(WINDOW_SCREEN_ID_KEY, snapshot.screenId());
+                } else {
+                    batch.remove(WINDOW_SCREEN_X_KEY);
+                    batch.remove(WINDOW_SCREEN_Y_KEY);
+                    batch.remove(WINDOW_SCREEN_WIDTH_KEY);
+                    batch.remove(WINDOW_SCREEN_HEIGHT_KEY);
+                    batch.remove(WINDOW_SCREEN_ID_KEY);
+                }
+            });
         } catch (Exception ignored) {
             // Window placement persistence is best-effort.
         }
@@ -87,72 +92,37 @@ public final class WindowStateSettings {
     }
 
     public Optional<WindowPlacementSnapshot> load() {
-
         try {
-            Optional<Rectangle> windowBounds = loadWindowBounds();
+            Map<String, String> image = settingsRepo.getAll(WINDOW_KEYS);
+            Optional<Rectangle> windowBounds = readBounds(image,
+                    WINDOW_X_KEY, WINDOW_Y_KEY, WINDOW_WIDTH_KEY, WINDOW_HEIGHT_KEY);
             if (windowBounds.isEmpty()) {
                 return Optional.empty();
             }
 
-            Rectangle screenBounds = loadScreenBounds().orElse(null);
-            String screenId = settingsRepo.get(WINDOW_SCREEN_ID_KEY).orElse(null);
-            return Optional.of(new WindowPlacementSnapshot(windowBounds.get(), screenBounds, screenId));
+            Rectangle screenBounds = readBounds(image,
+                    WINDOW_SCREEN_X_KEY, WINDOW_SCREEN_Y_KEY, WINDOW_SCREEN_WIDTH_KEY, WINDOW_SCREEN_HEIGHT_KEY)
+                    .orElse(null);
+            return Optional.of(new WindowPlacementSnapshot(
+                    windowBounds.get(), screenBounds, image.get(WINDOW_SCREEN_ID_KEY)));
         } catch (Exception e) {
             return Optional.empty();
         }
     }
 
-    private void clearScreenMetadata() {
-        removeSetting(WINDOW_SCREEN_X_KEY);
-        removeSetting(WINDOW_SCREEN_Y_KEY);
-        removeSetting(WINDOW_SCREEN_WIDTH_KEY);
-        removeSetting(WINDOW_SCREEN_HEIGHT_KEY);
-        removeSetting(WINDOW_SCREEN_ID_KEY);
-    }
-
-    private void removeSetting(String key) {
+    private static Optional<Rectangle> readBounds(
+            Map<String, String> image, String xKey, String yKey, String widthKey, String heightKey
+    ) {
         try {
-            settingsRepo.remove(key);
-        } catch (Exception ignored) {
-            // Window placement persistence is best-effort.
-        }
-    }
-
-    private Optional<Rectangle> loadWindowBounds() {
-        Optional<Integer> x = readInt(WINDOW_X_KEY);
-        Optional<Integer> y = readInt(WINDOW_Y_KEY);
-        Optional<Integer> width = readInt(WINDOW_WIDTH_KEY);
-        Optional<Integer> height = readInt(WINDOW_HEIGHT_KEY);
-        if (x.isEmpty() || y.isEmpty() || width.isEmpty() || height.isEmpty()) {
+            int x = Integer.parseInt(image.get(xKey));
+            int y = Integer.parseInt(image.get(yKey));
+            int width = Integer.parseInt(image.get(widthKey));
+            int height = Integer.parseInt(image.get(heightKey));
+            return width > 0 && height > 0
+                    ? Optional.of(new Rectangle(x, y, width, height))
+                    : Optional.empty();
+        } catch (NumberFormatException e) {
             return Optional.empty();
         }
-
-        Rectangle bounds = new Rectangle(x.get(), y.get(), width.get(), height.get());
-        return hasUsableSize(bounds) ? Optional.of(bounds) : Optional.empty();
-    }
-
-    private Optional<Rectangle> loadScreenBounds() {
-        Optional<Integer> x = readInt(WINDOW_SCREEN_X_KEY);
-        Optional<Integer> y = readInt(WINDOW_SCREEN_Y_KEY);
-        Optional<Integer> width = readInt(WINDOW_SCREEN_WIDTH_KEY);
-        Optional<Integer> height = readInt(WINDOW_SCREEN_HEIGHT_KEY);
-        if (x.isEmpty() || y.isEmpty() || width.isEmpty() || height.isEmpty()) {
-            return Optional.empty();
-        }
-
-        Rectangle bounds = new Rectangle(x.get(), y.get(), width.get(), height.get());
-        return hasUsableSize(bounds) ? Optional.of(bounds) : Optional.empty();
-    }
-
-    private Optional<Integer> readInt(String key) {
-        try {
-            return settingsRepo.get(key).map(Integer::parseInt);
-        } catch (Exception e) {
-            return Optional.empty();
-        }
-    }
-
-    private boolean hasUsableSize(Rectangle bounds) {
-        return bounds.width > 0 && bounds.height > 0;
     }
 }
