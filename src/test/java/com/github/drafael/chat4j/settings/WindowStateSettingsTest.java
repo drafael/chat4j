@@ -2,11 +2,20 @@ package com.github.drafael.chat4j.settings;
 
 import com.github.drafael.chat4j.persistence.settings.SettingsRepository;
 import java.awt.Rectangle;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -198,24 +207,182 @@ class WindowStateSettingsTest {
     @Test
     @DisplayName("Save failures are best effort")
     void save_whenRepositoryFails_doesNotThrow() {
-        var subject = new WindowStateSettings(new ThrowingSettingsRepo());
+        var repository = new ThrowingSettingsRepo(tempDir.resolve("window-state-failure.properties"));
+        var subject = new WindowStateSettings(repository);
 
         assertThatCode(() -> subject.save(new WindowPlacementSnapshot(new Rectangle(10, 20, 900, 600))))
                 .doesNotThrowAnyException();
+        assertThat(repository.writeAttempts).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void save_whenPlacementChanges_usesOnlyOneBatch(boolean withScreen) {
+        Path path = tempDir.resolve("changed.properties");
+        var stored = new SettingsRepository(path);
+        stored.put("chat4j.ui.theme.name", "Arc Dark");
+        stored.put("chat4j.ui.window.screen.id", "stale");
+        var repository = new RecordingSettingsRepo(path);
+
+        savePlacement(new WindowStateSettings(repository), withScreen);
+
+        assertThat(repository.calls).containsExactly("updateBatch");
+        assertThat(stored.get("chat4j.ui.theme.name")).contains("Arc Dark");
+        assertThat(stored.get("chat4j.ui.window.x")).contains("-10");
+        assertThat(stored.get("chat4j.ui.window.screen.id"))
+                .isEqualTo(withScreen ? Optional.of("") : Optional.empty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void save_whenPlacementIsEquivalent_usesOneBatchWithoutStoring(boolean withScreen) throws Exception {
+        Path path = tempDir.resolve("equivalent.properties");
+        savePlacement(new WindowStateSettings(new SettingsRepository(path)), withScreen);
+        String marker = "\n# keep this comment on a no-op save\n";
+        Files.writeString(path, marker, StandardOpenOption.APPEND);
+        var repository = new RecordingSettingsRepo(path);
+
+        savePlacement(new WindowStateSettings(repository), withScreen);
+
+        assertThat(repository.calls).containsExactly("updateBatch");
+        assertThat(Files.readString(path)).endsWith(marker);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"1440", "0", "invalid"})
+    void load_withValidWindow_usesOneImageAndKeepsMonitorId(String screenWidth) {
+        Path path = tempDir.resolve("monitor.properties");
+        var stored = new SettingsRepository(path);
+        seedWindow(stored, "900");
+        stored.updateBatch(batch -> {
+            batch.put("chat4j.ui.window.screen.x", "-1440");
+            batch.put("chat4j.ui.window.screen.y", "0");
+            if (screenWidth != null) {
+                batch.put("chat4j.ui.window.screen.width", screenWidth);
+            }
+            batch.put("chat4j.ui.window.screen.height", "900");
+            batch.put("chat4j.ui.window.screen.id", "  screen-2  ");
+        });
+        var repository = new RecordingSettingsRepo(path);
+
+        var loaded = new WindowStateSettings(repository).load();
+
+        assertThat(repository.calls).containsExactly("getAll");
+        var expectedScreen = "1440".equals(screenWidth) ? new Rectangle(-1440, 0, 1440, 900) : null;
+        assertThat(loaded).contains(new WindowPlacementSnapshot(
+                new Rectangle(-10, 20, 900, 600), expectedScreen, "screen-2"));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"0", "invalid"})
+    void load_withInvalidOrIncompleteWindow_usesOneImageAndReturnsEmpty(String windowWidth) {
+        Path path = tempDir.resolve("window.properties");
+        seedWindow(new SettingsRepository(path), windowWidth);
+        var repository = new RecordingSettingsRepo(path);
+
+        var loaded = new WindowStateSettings(repository).load();
+
+        assertThat(repository.calls).containsExactly("getAll");
+        assertThat(loaded).isEmpty();
+    }
+
+    @Test
+    void load_whenRepositoryFails_returnsEmptyWithoutRetrying() {
+        var repository = new ThrowingSettingsRepo(tempDir.resolve("load-failure.properties"));
+
+        assertThat(new WindowStateSettings(repository).load()).isEmpty();
+        assertThat(repository.readAttempts).isEqualTo(1);
+    }
+
+    private static void seedWindow(SettingsRepository repository, String width) {
+        repository.updateBatch(batch -> {
+            batch.put("chat4j.ui.window.x", "-10");
+            batch.put("chat4j.ui.window.y", "20");
+            if (width != null) {
+                batch.put("chat4j.ui.window.width", width);
+            }
+            batch.put("chat4j.ui.window.height", "600");
+        });
+    }
+
+    private static void savePlacement(WindowStateSettings subject, boolean withScreen) {
+        var window = new Rectangle(-10, 20, 900, 600);
+        if (withScreen) {
+            subject.save(new WindowPlacementSnapshot(window, new Rectangle(-1440, 0, 1440, 900), null));
+        } else {
+            subject.save(window);
+        }
     }
 
     private SettingsRepository settingsRepo(String name) {
         return new SettingsRepository(tempDir.resolve("%s.properties".formatted(name)));
     }
 
-    private static class ThrowingSettingsRepo extends SettingsRepository {
+    private static class RecordingSettingsRepo extends SettingsRepository {
 
-        private ThrowingSettingsRepo() {
-            super(Path.of("unused-window-state-settings.properties"));
+        private final List<String> calls = new ArrayList<>();
+
+        private RecordingSettingsRepo(Path path) {
+            super(path);
+        }
+
+        @Override
+        public Optional<String> get(String key) {
+            calls.add("get");
+            return super.get(key);
+        }
+
+        @Override
+        public Map<String, String> getAll(Iterable<String> keys) {
+            calls.add("getAll");
+            return super.getAll(keys);
         }
 
         @Override
         public void put(String key, String value) {
+            calls.add("put");
+            super.put(key, value);
+        }
+
+        @Override
+        public void remove(String key) {
+            calls.add("remove");
+            super.remove(key);
+        }
+
+        @Override
+        public void updateBatch(Consumer<BatchUpdate> updates) {
+            calls.add("updateBatch");
+            super.updateBatch(updates);
+        }
+    }
+
+    private static class ThrowingSettingsRepo extends SettingsRepository {
+
+        private int writeAttempts;
+        private int readAttempts;
+
+        private ThrowingSettingsRepo(Path path) {
+            super(path);
+        }
+
+        @Override
+        public Map<String, String> getAll(Iterable<String> keys) {
+            readAttempts++;
+            throw new IllegalStateException("forced failure");
+        }
+
+        @Override
+        public void put(String key, String value) {
+            writeAttempts++;
+            throw new IllegalStateException("forced failure");
+        }
+
+        @Override
+        public void updateBatch(Consumer<BatchUpdate> updates) {
+            writeAttempts++;
             throw new IllegalStateException("forced failure");
         }
     }
