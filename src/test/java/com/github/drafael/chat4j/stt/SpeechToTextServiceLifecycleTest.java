@@ -274,10 +274,12 @@ class SpeechToTextServiceLifecycleTest {
                 provider.release.countDown();
                 awaitCondition(() -> !subject.active());
                 awaitCondition(() -> callbacks.statuses.contains("Transcription canceled."));
+                awaitCondition(() -> Files.notExists(audioPath));
 
                 assertThat(callbacks.transcripts).isEmpty();
                 assertThat(callbacks.errors).isEmpty();
                 assertThat(callbacks.statuses).contains("Transcription canceled.");
+                assertThat(audioPath).doesNotExist();
             } finally {
                 provider.release.countDown();
                 subject.disposeAsync().get(2, TimeUnit.SECONDS);
