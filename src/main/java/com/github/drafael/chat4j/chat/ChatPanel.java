@@ -4679,22 +4679,22 @@ public class ChatPanel extends JPanel {
 
     private List<ChatMessageView> collectBubbles() {
         List<ChatMessageView> bubbles = new ArrayList<>();
-        collectBubbles(messagesPanel, bubbles);
+        collectBubbles(messagesPanel, bubbles, new HashSet<>());
         return bubbles;
     }
 
-    private void collectBubbles(Container container, List<ChatMessageView> collected) {
+    private void collectBubbles(Container container, List<ChatMessageView> collected, Set<ChatMessageView> seen) {
         for (Component child : container.getComponents()) {
             if (child instanceof ActivityBubble) {
                 continue;
             }
             ChatMessageView bubble = child instanceof JComponent component ? chatMessageView(component) : null;
             if (bubble != null) {
-                if (!collected.contains(bubble)) {
+                if (seen.add(bubble)) {
                     collected.add(bubble);
                 }
             } else if (child instanceof Container nested) {
-                collectBubbles(nested, collected);
+                collectBubbles(nested, collected, seen);
             }
         }
     }
