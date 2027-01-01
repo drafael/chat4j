@@ -6,6 +6,7 @@ import com.github.drafael.chat4j.chat.render.ThinkTagStreamParser;
 import com.github.drafael.chat4j.provider.api.ProviderService;
 import com.github.drafael.chat4j.provider.api.content.CitationRef;
 import com.github.drafael.chat4j.provider.api.content.ContentPart;
+import com.github.drafael.chat4j.provider.api.content.TextPart;
 import com.github.drafael.chat4j.provider.api.content.WebSearchSource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -30,6 +31,8 @@ final class StreamingSession {
     final AtomicReference<Exception> requestCloseFailure = new AtomicReference<>();
     final StringBuilder response = new StringBuilder();
     final List<ContentPart> responseParts = synchronizedList(new ArrayList<>());
+    // The open text run follows responseParts and is guarded by the same lock.
+    private StringBuilder responseTextRun;
     final List<CitationRef> responseCitations = synchronizedList(new ArrayList<>());
     final StringBuilder thinking = new StringBuilder();
     final Object webSearchSourceLock = new Object();
@@ -48,6 +51,38 @@ final class StreamingSession {
         this.sessionId = sessionId;
         this.conversationId = conversationId;
         this.provider = provider;
+    }
+
+    void appendResponseText(String text) {
+        if (responseTextRun == null) {
+            responseTextRun = new StringBuilder(text.length());
+            if (!responseParts.isEmpty() && responseParts.getLast() instanceof TextPart previous) {
+                responseTextRun.append(previous.text());
+                responseParts.removeLast();
+            }
+        }
+        responseTextRun.append(text);
+    }
+
+    void addResponsePart(ContentPart part) {
+        if (responseTextRun != null) {
+            responseParts.add(new TextPart(responseTextRun.toString()));
+            responseTextRun = null;
+        }
+        responseParts.add(part);
+    }
+
+    void copyResponsePartsTo(List<ContentPart> parts) {
+        parts.addAll(responseParts);
+        // Snapshot without closing the run so subsequent tokens can still append in place.
+        if (responseTextRun != null) {
+            parts.add(new TextPart(responseTextRun.toString()));
+        }
+    }
+
+    void clearResponseParts() {
+        responseParts.clear();
+        responseTextRun = null;
     }
 
     boolean isLive() {

@@ -92,6 +92,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -830,6 +831,81 @@ class ChatPanelTest {
         assertThat(callbackFailure.get()).isNull();
         assertThat(session.response).isEmpty();
         assertThat(session.responseParts).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void streamResponse_snapshotStaysImmutableAsTextContinues(boolean unicode) throws Exception {
+        StreamingSession session = new StreamingSession(1L, UUID.randomUUID(), null);
+        String first = unicode ? " \t\uD83D" : " \tfirst";
+        String second = unicode ? "\uDE80\n雪 " : "\nsecond ";
+
+        runOnEdt(() -> {
+            invokeStreamResponseAppend(session, first);
+            List<ContentPart> intermediate = snapshotStreamResponse(session, first);
+            assertThat(intermediate).containsExactly(new TextPart(first));
+            assertThatThrownBy(() -> intermediate.add(new TextPart("extra")))
+                    .isInstanceOf(UnsupportedOperationException.class);
+
+            invokeStreamResponseAppend(session, second);
+
+            String expected = unicode ? " \t🚀\n雪 " : " \tfirst\nsecond ";
+            assertThat(session.response.toString()).isEqualTo(expected);
+            assertThat(session.response.length()).isEqualTo(expected.length());
+            assertThat(snapshotStreamResponse(session, expected)).containsExactly(new TextPart(expected));
+            assertThat(intermediate).containsExactly(new TextPart(first));
+        });
+    }
+
+    @Test
+    void streamResponse_preservesMixedBoundariesAndAttachmentIdentities() throws Exception {
+        StreamingSession session = new StreamingSession(1L, UUID.randomUUID(), null);
+        var image = new GeneratedImagePart(
+                new AttachmentRef(UUID.randomUUID(), "image.png", "image.png", "image/png", 10L, null),
+                1, 1, "Example image");
+        var file = new FilePart(
+                new AttachmentRef(UUID.randomUUID(), "note.txt", "note.txt", "text/plain", 3L, null));
+        Method handlePart = ChatPanel.class.getDeclaredMethod(
+                "handleAssistantPart", StreamingSession.class, ContentPart.class);
+        handlePart.setAccessible(true);
+
+        runOnEdt(() -> {
+            invokeStreamResponseAppend(session, "Before");
+            invokeStreamResponseAppend(session, " \n");
+            handlePart.invoke(subject, session, image);
+            handlePart.invoke(subject, session, file);
+            invokeStreamResponseAppend(session, "\t");
+            invokeStreamResponseAppend(session, "After ");
+
+            String raw = "Before \n\tAfter ";
+            assertThat(session.response.toString()).isEqualTo(raw);
+            assertThat(session.response.length()).isEqualTo(raw.length());
+            List<ContentPart> parts = snapshotStreamResponse(session, raw);
+            assertThat(parts).containsExactly(new TextPart("Before \n"), image, file, new TextPart("\tAfter "));
+            assertThat(parts.get(1)).isSameAs(image);
+            assertThat(parts.get(2)).isSameAs(file);
+
+            List<ContentPart> replaced = snapshotStreamResponse(session, "Revised answer");
+            assertThat(replaced).containsExactly(new TextPart("Revised answer"), image, file);
+            assertThat(replaced.get(1)).isSameAs(image);
+            assertThat(replaced.get(2)).isSameAs(file);
+            assertThat(snapshotStreamResponse(session, raw)).containsExactlyElementsOf(parts);
+        });
+    }
+
+    private void invokeStreamResponseAppend(StreamingSession session, String text) throws Exception {
+        Method method = ChatPanel.class.getDeclaredMethod(
+                "appendAssistantResponse", StreamingSession.class, String.class);
+        method.setAccessible(true);
+        method.invoke(subject, session, text);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<ContentPart> snapshotStreamResponse(StreamingSession session, String text) throws Exception {
+        Method method = ChatPanel.class.getDeclaredMethod(
+                "assistantResponseParts", StreamingSession.class, String.class);
+        method.setAccessible(true);
+        return (List<ContentPart>) method.invoke(subject, session, text);
     }
 
     @Test
